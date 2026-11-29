@@ -14,7 +14,7 @@ namespace VoyageRecorder
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.3.0";
+        public const string Version = "0.3.1";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -606,6 +606,7 @@ namespace VoyageRecorder
             instance.sessionPending = true;
             instance.lastWritten = null;
             instance.atPort = null;
+            instance.asleep = false;
             if (instance.noteBox != null) instance.noteBox.Close();
             instance.noteBox = null;
             if (instance.markerMenu != null) instance.markerMenu.Close();
@@ -674,7 +675,7 @@ namespace VoyageRecorder
             {
                 if (instance == null) return;
                 if (GameState.recovering) instance.landfalls.Reset();
-                if (!instance.recording) return;
+                if (!instance.OnFallAsleep() || !instance.recording) return;
                 instance.StopLandfallTimer();
                 if (instance.sleepReadings.Value) instance.Record("sleep");
                 if (!instance.duringSleep.Value) instance.StopTimer();
@@ -691,9 +692,8 @@ namespace VoyageRecorder
 
             private static void Postfix(bool __state)
             {
-                if (instance == null || !instance.recording) return;
-                if (instance.sleepReadings.Value && (instance.recordingArea.Value != RecordingArea.AshoreOnly || !GameState.sleeping))
-                    instance.Record("wake", wakingInTavern: __state);
+                if (instance == null || !instance.OnWakeUp() || !instance.recording) return;
+                if (instance.sleepReadings.Value) instance.Record("wake", wakingInTavern: __state);
                 if (!instance.duringSleep.Value) instance.StartTimer();
                 instance.StartLandfallTimer();
                 instance.UpdateDot();

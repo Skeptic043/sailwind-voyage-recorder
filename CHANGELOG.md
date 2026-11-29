@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+### Fixed
+- Sleep readings no longer spam while waiting in bed in [coop](https://github.com/DiamondMiner99/sailwind-coop)
+- Leaving bed no longer writes a duplicate wake reading or a wake reading when you never fell asleep
+
 ## 0.3.0
 
 ### Added

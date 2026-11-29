@@ -86,6 +86,31 @@ namespace VoyageRecorder
             check(Discoveries.PortAtCleat(eastwindCleat) == eastwindPort, "a registered recovery port takes precedence over a test port on the same island");
 
             CheckCapitalHints(check, body, rope);
+            CheckSleepTransitions(check);
+        }
+
+        private static void CheckSleepTransitions(Action<bool, string> check)
+        {
+            var recorder = new Plugin();
+            GameState.sleeping = false;
+
+            // Blocked FallAsleep (e.g. coop waiting for crew) leaves GameState.sleeping false.
+            check(!recorder.OnFallAsleep() && !recorder.OnFallAsleep(), "blocked FallAsleep calls while awake do not record sleep");
+            // Standing up without having slept does not record wake.
+            check(!recorder.OnWakeUp(), "WakeUp without prior sleep does not record wake");
+
+            // Actual sleep fires once even if FallAsleep runs again.
+            GameState.sleeping = true;
+            check(recorder.OnFallAsleep(), "first FallAsleep transition records sleep");
+            check(!recorder.OnFallAsleep(), "repeated FallAsleep while already asleep does not duplicate sleep");
+
+            // Early WakeUp that leaves GameState.sleeping true (e.g. still falling asleep) does not record wake.
+            check(!recorder.OnWakeUp(), "WakeUp that leaves the player asleep does not record wake");
+
+            // Actual wake fires once; LeaveBed's follow-up WakeUp call does not duplicate it.
+            GameState.sleeping = false;
+            check(recorder.OnWakeUp(), "WakeUp transition to awake records wake once");
+            check(!recorder.OnWakeUp(), "follow-up WakeUp from LeaveBed does not duplicate wake");
         }
 
         private static void CheckCapitalHints(Action<bool, string> check, Rigidbody body, PickupableBoatMooringRope rope)
