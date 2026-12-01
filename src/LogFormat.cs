@@ -131,6 +131,8 @@ namespace VoyageRecorder
         public double Error;
         // The navigator's name as Virtual Crew shows it, when known.
         public string Navigator;
+        // Rough time of day from the actual sun height and sky ("around morning", "sometime during day", etc.).
+        public string Sky;
         // The boat, course, speed and wind when the fix was taken; its own position isn't written.
         public Reading Details;
     }
@@ -221,10 +223,25 @@ namespace VoyageRecorder
 
         public static string Fix(NavigatorFix fix) =>
             new Line("fix").Int("day", fix.Day).Number("hour", fix.Hour, 4).Text("source", "virtualcrew").Text("tool", fix.Tool).Text("navigator", fix.Navigator)
+                .Text("sky", fix.Sky)
                 .Number("lat", fix.Lat, 2).Number("lon", fix.Lon, 2).Number("error", fix.Error, 2)
                 .Text("boat", fix.Details.Boat).Number("course", fix.Details.Course, 1).Number("knots", fix.Details.Knots, 1)
                 .Number("windFrom", fix.Details.WindFrom, 1).Number("windKnots", fix.Details.WindKnots, 1)
                 .Number("windSpeed", fix.Details.WindSpeed, 1).End();
+
+        /// <summary>
+        /// Rough time-of-day description derived from the actual sun elevation angle (so it follows Realistic Skies'
+        /// seasons), hour of day (rising vs. setting), and whether the sky is overcast/stormy.
+        /// </summary>
+        public static string SkyTimeLabel(double sunElevationDeg, double hour, bool overcast)
+        {
+            if (sunElevationDeg < -2.0) return overcast ? "sometime during night" : "around night";
+            if (overcast) return "sometime during day";
+            bool rising = hour < 12.0;
+            if (sunElevationDeg < 10.0) return rising ? "around dawn" : "around evening";
+            if (sunElevationDeg >= 42.0 || Math.Abs(hour - 12.0) <= 1.25) return "around noon";
+            return rising ? "around morning" : "around afternoon";
+        }
 
         /// <summary>
         /// How far off Virtual Crew's navigator can be in each coordinate, in degrees, by their Intelligence, as

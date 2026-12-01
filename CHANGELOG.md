@@ -1,9 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+### Added
+- In-game [Chartroom Voyages](https://skeptic043.github.io/sailwind-chartroom-voyages/) notice boards at Gold Rock City, Fort Aestrin, and Dragon Cliffs (and from the `Shift + V` menu) for browsing races, leaderboards, and shared worlds, tracking race checkpoints as you sail, and publishing routes, worlds, and race runs
+- `Show Spoilers` toggle on course and world detail screens (off by default) to hide secret islands, secret checkpoints, and heatmap legs to or from secret islands
+- Hidden extra recorded track when `Navigator fixes` is enabled so publishing voyages and submitting race runs on Chartroom Voyages still work without spoiling your live chart in [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom)
+- Navigator fixes record rough or exact time of day from the actual sun height and overcast conditions so [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom) can show rough times (thanks StormCleric on Discord for the suggestion)
+
 ## 0.3.6
 
 ### Added
-- `Navigator fixes` records your [Virtual Crew](https://github.com/JohnGilb/SailwindVirtualCrew) navigator's position readings. The readings show a rough area based on what your navigator found taking their stats into account, and also display the navigator's name and the wind at the time of the reading. Enabling this setting disables standard auto and manual recordings while aboard, and is off by default (Thank you StormCleric on Discord for the suggestion)
+- `Navigator fixes` records your [Virtual Crew](https://github.com/JohnGilb/SailwindVirtualCrew) navigator's position readings. The readings show a rough area based on what your navigator found taking their stats into account, and also display the navigator's name and the wind at the time of the reading. Enabling this setting disables standard auto and manual recordings while aboard, and is off by default (thank you StormCleric on Discord for the suggestion)
 - With [Climate](https://github.com/bryon82/SailwindClimate) installed, recordings include its year length and wind settings, so Chartroom can draw its seasonal winds
 - Wind speed is recorded on the same scale as the [Windicators](https://github.com/NANDbrew/Windicators) anemometer, following its `Knots Conversion` setting
 

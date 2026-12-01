@@ -29,6 +29,7 @@ namespace VoyageRecorder
             LogFormat.Now = () => new DateTime(2026, 11, 15, 12, 0, 0, 500, DateTimeKind.Utc);
             IslandContacts.Check(Check);
             Plugin.CheckPortVisits(Check);
+            VoyageSiteChecks.Check(Check);
 
             var header = Parse(LogFormat.Header("0.1.0", 2));
             Check(header.GetProperty("type").GetString() == "header", "header type");

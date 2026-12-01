@@ -13,6 +13,7 @@ namespace VoyageRecorder
         // What each button records: the reading's event and the button's label.
         internal static readonly (string Event, string Label)[] Choices =
         {
+            ("board", "Chartroom Voyages"),
             ("race-start", "Race start"),
             ("race-checkpoint", "Race checkpoint"),
             ("race-finish", "Race finish"),

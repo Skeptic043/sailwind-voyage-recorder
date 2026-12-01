@@ -81,7 +81,7 @@ namespace VoyageRecorder
         }
 
         // With Navigator fixes on and Virtual Crew's readings reaching us, the navigator's fixes stand in for your
-        // automatic positions, so the chart shows only what the navigator found. Marks, notes, ports and landfalls
+        // automatic and manual positions, so the chart shows only what the navigator found. Ports and landfalls
         // are still written.
         private bool NavigatorReplacesPositions => navigatorFixes.Value && NavigatorReadingPatch.Hooked;
 
@@ -92,13 +92,29 @@ namespace VoyageRecorder
             try
             {
                 Reading details = TakeReading(null, GameState.currentBoat, PlayerGlobe());
-                var fix = new NavigatorFix { Day = details.Day, Hour = details.Hour, Tool = tool, Lat = lat, Lon = lon, Error = error, Navigator = navigatorName, Details = details };
+                string sky = ReadSkyTime(details.Hour);
+                var fix = new NavigatorFix { Day = details.Day, Hour = details.Hour, Tool = tool, Lat = lat, Lon = lon, Error = error, Navigator = navigatorName, Sky = sky, Details = details };
                 Write(LogFormat.Fix(fix), fix.Day, fix.Hour);
             }
             catch (Exception exception)
             {
                 ReadingFailed(exception);
             }
+        }
+
+        private static string ReadSkyTime(double hour)
+        {
+            try
+            {
+                UnityEngine.Light sunLight = UnityEngine.RenderSettings.sun;
+                UnityEngine.Transform sunTransform = sunLight != null ? sunLight.transform : Sun.sun?.transform;
+                if (sunTransform == null) return null;
+                double elevDeg = Math.Asin(Math.Max(-1.0, Math.Min(1.0, -sunTransform.forward.y))) * 180.0 / Math.PI;
+                bool overcast = UnityEngine.RenderSettings.fogDensity > 0.0025f
+                    || (sunLight != null && elevDeg > 5.0 && sunLight.intensity < 0.25f);
+                return LogFormat.SkyTimeLabel(elevDeg, hour, overcast);
+            }
+            catch { return null; }
         }
     }
 }

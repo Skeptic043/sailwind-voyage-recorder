@@ -8,6 +8,8 @@ namespace VoyageRecorder
         private Port atPort;
         private const float PortDepartureMetres = 1500f;
 
+        partial void OnPortEvent(int island, bool arrived);
+
         private bool HasLeftPort() =>
             atPort != null && Vector3.Distance(atPort.transform.position, Refs.observerMirror.transform.position) > PortDepartureMetres;
 
@@ -18,8 +20,10 @@ namespace VoyageRecorder
 
         private void WritePortDeparture(int day, double hour)
         {
-            Write(LogFormat.Depart(new PortDeparture { Day = day, Hour = hour, Port = atPort.GetPortName(), Island = Discoveries.IslandOf(atPort) }), day, hour);
+            int island = Discoveries.IslandOf(atPort);
+            Write(LogFormat.Depart(new PortDeparture { Day = day, Hour = hour, Port = atPort.GetPortName(), Island = island }), day, hour);
             atPort = null;
+            OnPortEvent(island, arrived: false);
         }
 
         private void RecordMooring(PickupableBoatMooringRope rope, GPButtonDockMooring cleat)
@@ -39,8 +43,10 @@ namespace VoyageRecorder
                 double hour = Sun.sun.globalTime;
                 // Two ports can be close enough that the next docking comes before the distance-based departure.
                 if (atPort != null) WritePortDeparture(day, hour);
-                Write(LogFormat.Port(Discoveries.Visit(port, day, hour)), day, hour);
+                PortVisit visit = Discoveries.Visit(port, day, hour);
+                Write(LogFormat.Port(visit), day, hour);
                 atPort = port;
+                OnPortEvent(visit.Island, arrived: true);
             }
             catch (Exception exception)
             {

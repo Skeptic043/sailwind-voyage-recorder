@@ -17,7 +17,7 @@ namespace VoyageRecorder
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.3.6";
+        public const string Version = "0.4.0";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -47,6 +47,7 @@ namespace VoyageRecorder
         private bool recording;
         // A session line goes before the first reading after each load or new game.
         private bool sessionPending = true;
+        private bool sidecarSessionPending = true;
         private Coroutine timer;
         private Coroutine landfallTimer;
         private Coroutine startWhenPlaying;
@@ -139,6 +140,8 @@ namespace VoyageRecorder
                 LogOnce("Voyage Recorder could not follow Climate's settings: " + exception);
             }
 
+            InitVoyageBoard(Config);
+
             new Harmony(Id).PatchAll(typeof(Plugin).Assembly);
             Logger.LogInfo("Voyage Recorder loaded.");
         }
@@ -162,8 +165,8 @@ namespace VoyageRecorder
             bool marker = Pressed(markerKey.Value);
             // The marker menu's key is usually the location key with a modifier, which also matches the location key.
             if (marker) location = false;
-            // While the note box or marker menu is open, keys are typing or choosing, not commands.
-            if ((!record && !location && !marker) || noteBox != null || markerMenu != null || !GameState.playing || GameState.inCursorMenu) return;
+            // While the note box, marker menu or parchment board is open, keys are typing or choosing, not commands.
+            if ((!record && !location && !marker) || noteBox != null || markerMenu != null || IsVoyageBoardOpen || !GameState.playing || GameState.inCursorMenu) return;
             if (record)
             {
                 if (recording) StopRecording();
@@ -241,6 +244,11 @@ namespace VoyageRecorder
             markerMenu = MarkerMenu.Open(this, lastMark?.Label.ToLowerInvariant(), choice =>
             {
                 markerMenu = null;
+                if (choice == "board")
+                {
+                    OpenVoyageBoard();
+                    return;
+                }
                 if (choice == "note")
                 {
                     OpenNote();
@@ -439,10 +447,12 @@ namespace VoyageRecorder
             else dot?.Hide();
         }
 
-        private static void Notify(string text)
+        internal static void Notify(string text)
         {
-            if (NotificationUi.instance != null) NotificationUi.instance.ShowNotification(text);
+            VoyageNotification.Show(text);
         }
+
+        internal static void LogInfo(string message) => log?.LogInfo(message);
 
         private static bool CanRead => GameState.playing && !GameState.currentlyLoading;
 
@@ -466,13 +476,18 @@ namespace VoyageRecorder
             try
             {
                 Transform boat = GameState.currentBoat;
+                Vector3 globe = PlayerGlobe();
                 if (AllowsPosition(recordingArea.Value, boat, wakingInTavern: wakingInTavern))
                 {
-                    Vector3 globe = PlayerGlobe();
                     // Timed readings while standing still add nothing. Events can mark the same position again.
                     bool still = eventName == null && lastWritten.HasValue && GlobeMetres(lastWritten.Value, globe) < StillMetres;
-                    if (!still && !NavigatorReplacesPositions) WritePosition(eventName, boat, globe);
+                    if (!still)
+                    {
+                        if (NavigatorReplacesPositions) WriteSidecarPosition(eventName, boat, globe);
+                        else WritePosition(eventName, boat, globe);
+                    }
                 }
+                CheckActiveRace(globe);
                 if (recordPorts.Value) RecordPortDeparture();
             }
             catch (Exception exception)
@@ -513,6 +528,16 @@ namespace VoyageRecorder
         {
             Reading reading = TakeReading(eventName, boat, globe);
             Write(LogFormat.Position(reading), reading.Day, reading.Hour);
+            lastWritten = globe;
+        }
+
+        // Hidden sidecar track written when Navigator fixes is on, so Chartroom stays spoiler-free while
+        // Chartroom Voyages exports and race submissions still have an accurate route.
+        private void WriteSidecarPosition(string eventName, Transform boat, Vector3 globe, bool withId = false)
+        {
+            Reading reading = TakeReading(eventName, boat, globe);
+            if (withId) reading.Id = Guid.NewGuid().ToString("N").Substring(0, 12);
+            WriteSidecar(LogFormat.Position(reading), reading.Day, reading.Hour);
             lastWritten = globe;
         }
 
@@ -602,10 +627,33 @@ namespace VoyageRecorder
             if (logged.Add(message)) log?.LogWarning(message);
         }
 
+        internal static string CurrentLogPath() =>
+            Path.Combine(Path.Combine(Application.persistentDataPath, "Voyage Recorder"), "slot" + SaveSlots.currentSlot + ".jsonl");
+
+        internal static string CurrentSidecarTrackPath() =>
+            Path.Combine(Path.Combine(Application.persistentDataPath, "Voyage Recorder"), "slot" + SaveSlots.currentSlot + ".track.jsonl");
+
+        private void WriteSidecar(string line, int day, double hour)
+        {
+            string path = CurrentSidecarTrackPath();
+            string folder = Path.GetDirectoryName(path);
+            string text = "";
+            if (!File.Exists(path))
+            {
+                Directory.CreateDirectory(folder);
+                text += LogFormat.Header(Version, SaveSlots.currentSlot);
+            }
+            if (sidecarSessionPending) text += LogFormat.Session(day, hour, GameId, Optional(Discoveries.World, "the world"), Optional(Discoveries.Plugins, "the loaded mods"), Keys,
+                Optional(Discoveries.Climate, "Climate's settings"));
+            text += line;
+            File.AppendAllText(path, text);
+            sidecarSessionPending = false;
+        }
+
         private void Write(string line, int day, double hour)
         {
-            string folder = Path.Combine(Application.persistentDataPath, "Voyage Recorder");
-            string path = Path.Combine(folder, "slot" + SaveSlots.currentSlot + ".jsonl");
+            string path = CurrentLogPath();
+            string folder = Path.GetDirectoryName(path);
             string text = "";
             if (!File.Exists(path))
             {
@@ -639,6 +687,7 @@ namespace VoyageRecorder
         private static void ResetForNewSession()
         {
             if (instance == null) return;
+            instance.EnsureCapitalBoardsWhenPlaying();
             instance.recording = false;
             instance.CancelStartWhenPlaying();
             instance.StopTimer();
@@ -646,6 +695,7 @@ namespace VoyageRecorder
             instance.landfalls.Reset();
             instance.UpdateDot();
             instance.sessionPending = true;
+            instance.sidecarSessionPending = true;
             instance.lastWritten = null;
             instance.atPort = null;
             instance.asleep = false;
@@ -653,6 +703,8 @@ namespace VoyageRecorder
             instance.noteBox = null;
             if (instance.markerMenu != null) instance.markerMenu.Close();
             instance.markerMenu = null;
+            if (instance.boardUI != null) instance.boardUI.Close();
+            instance.ActiveRace.Clear();
             instance.lastMark = null;
             instance.writtenMissions.Clear();
         }

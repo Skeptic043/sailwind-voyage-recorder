@@ -1,6 +1,6 @@
 # Voyage Recorder
 
-A companion mod for [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom/releases/latest) that records your location so Chartroom can draw your course automatically, and lets you publish your routes and races on [Chartroom Voyages](https://skeptic043.github.io/sailwind-chartroom-voyages/).
+A companion mod for [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom/releases/latest) that records your voyage so Chartroom can draw your course automatically. Voyage Recorder also brings [Chartroom Voyages](https://skeptic043.github.io/sailwind-chartroom-voyages/) in-game with notice boards for browsing races, leaderboards, shared worlds, tracking race checkpoints as you sail, and publishing routes, worlds, and race runs.
 
 ## Install
 
@@ -16,7 +16,9 @@ Install Voyage Recorder through [Sailwind Mod Synchronizer](https://github.com/f
 
 ## How it works
 
-Press `J` to start or stop recording. The game briefly shows `Recording` or `Stopped recording` to confirm the current state, and you can optionally show a flashing red dot in a corner of the screen while recording. Press `V` to record your current location once. `Shift + V` opens a small menu where you can mark a race start, checkpoint or finish, write a note about where you are, or undo your last mark. In [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom), choose `Follow live (Voyage Recorder)` to find your saved recordings automatically. Chartroom adds locations to the chart as they are recorded, including the information selected in the configuration. Recordings are stored separately for each save slot in the `Voyage Recorder` folder beside your Sailwind saves. On Windows, this is `%USERPROFILE%\AppData\LocalLow\Raw Lion Workshop\Sailwind\Voyage Recorder`. On Mac, it is under `drive_c/users/<user>/AppData/LocalLow/Raw Lion Workshop/Sailwind/Voyage Recorder` inside your CrossOver, Whisky or other compatibility layer's bottle. To use the recordings in your own tools, see [FORMAT.md](https://github.com/Skeptic043/sailwind-voyage-recorder/blob/main/FORMAT.md) for the file format.
+Press `J` to start or stop recording. The game briefly shows `Recording` or `Stopped recording` to confirm the current state, and you can optionally show a flashing red dot in a corner of the screen while recording. Press `V` to record your current location once. `Shift + V` opens a small menu where you can open Chartroom Voyages, mark a race start, checkpoint or finish, write a note about where you are, or undo your last mark. In [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom), choose `Follow live (Voyage Recorder)` to find your saved recordings automatically. Chartroom adds locations to the chart as they are recorded, including the information selected in the configuration. Recordings are stored separately for each save slot in the `Voyage Recorder` folder beside your Sailwind saves. On Windows, this is `%USERPROFILE%\AppData\LocalLow\Raw Lion Workshop\Sailwind\Voyage Recorder`. On Mac, it is under `drive_c/users/<user>/AppData/LocalLow/Raw Lion Workshop/Sailwind/Voyage Recorder` inside your CrossOver, Whisky or other compatibility layer's bottle. To use the recordings in your own tools, see [FORMAT.md](https://github.com/Skeptic043/sailwind-voyage-recorder/blob/main/FORMAT.md) for the file format.
+
+At Gold Rock City, Fort Aestrin, and Dragon Cliffs, a `Chartroom Voyages` notice board lets you browse published races, leaderboards, and worlds with route and heatmap previews in-game (you can also open the same menu anytime from `Shift + V`). Tracking a race automatically marks start, checkpoints, and finish as you sail. Sign in to GitHub once from the bottom-left `GitHub` button for 1-click uploads after confirmation, or stay signed out to save a `.voyage.json` file and open the browser form instead.
 
 ## Configuration
 
@@ -30,7 +32,7 @@ Settings can be changed after the first launch in `BepInEx/config/com.skeptic043
 | `Interval` | `60` | Seconds of game time between positions, from 10 to 600. |
 | `Start recording on load` | `false` | Start recording automatically when you load a save or start a new game. |
 | `Recording area` | `Anywhere` | `AboardOnly` limits automatic readings to when you're aboard a ship. `AshoreOnly` limits automatic readings to when you're ashore. |
-| `Navigator fixes` | `false` | Record only your Virtual Crew navigator's position readings, and how far off they could be. This turns off your usual position readings and the Location key, race markers and notes. Ports and landfalls are still recorded. |
+| `Navigator fixes` | `false` | Record only your Virtual Crew navigator's position readings, and how far off they could be. This turns off your usual position readings on your live chart along with the Location key, manual race markers, and notes. Ports, landfalls, and a hidden track for Chartroom Voyages exports and race submissions are still recorded. |
 | `Sleep and wake readings` | `true` | Mark your position when you fall asleep and when you wake up. |
 | `Record during sleep` | `false` | Keep track of your position while you sleep. |
 | `Boat` | `true` | Note which boat you are aboard. |
