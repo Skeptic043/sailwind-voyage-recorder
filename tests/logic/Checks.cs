@@ -173,6 +173,53 @@ namespace VoyageRecorder
             Check(LogFormat.CompassHeading(33.75, 16) == 45 && LogFormat.CompassHeading(11.25, 16) == 0, "halfway headings round to even, as Math.Round does");
             Check(LogFormat.CompassHeading(100, 32) == 101.25, "32-point heading");
 
+            var windy = Parse(LogFormat.Position(new Reading { Lat = 30, Lon = 1, WindFrom = 90, WindKnots = 19.44, WindSpeed = 10.04 }));
+            Check(windy.GetProperty("windSpeed").GetDouble() == 10 && windy.GetProperty("windKnots").GetDouble() == 19.4,
+                "wind speed on the anemometer's scale beside the knots");
+            Check(LogFormat.AnemometerScale(10, false) == 10 && Math.Abs(LogFormat.AnemometerScale(10, true) - 18.65) < 1e-9,
+                "the anemometer's scale: the game's speed, or chip-log knots with Knots Conversion on");
+
+            var climateSession = Parse(LogFormat.Session(1, 6, "g", climate: new ClimateInfo { Version = "1.5.1", YearLength = 92, CustomWinds = true, MaxWindSpeed = 22 }))
+                .GetProperty("climate");
+            Check(climateSession.GetProperty("version").GetString() == "1.5.1" && climateSession.GetProperty("yearLength").GetInt32() == 92
+                && climateSession.GetProperty("customWinds").GetBoolean() && climateSession.GetProperty("maxWindSpeed").GetInt32() == 22,
+                "a session with Climate carries its version, year length, custom winds and wind speed");
+            var partialClimate = Parse(LogFormat.Session(1, 6, "g", climate: new ClimateInfo { Version = "1.5.1", CustomWinds = false })).GetProperty("climate");
+            Check(!partialClimate.TryGetProperty("yearLength", out _) && !partialClimate.TryGetProperty("maxWindSpeed", out _)
+                && !partialClimate.GetProperty("customWinds").GetBoolean(), "Climate settings that couldn't be read are left out; false is written");
+            Check(!session.TryGetProperty("climate", out _), "a session without Climate leaves it out");
+            var climateLine = Parse(LogFormat.ClimateChanged(new ClimateInfo { Version = "1.5.1", YearLength = 365, CustomWinds = true, MaxWindSpeed = 30 }));
+            Check(climateLine.GetProperty("type").GetString() == "climate" && climateLine.GetProperty("climate").GetProperty("yearLength").GetInt32() == 365,
+                "climate line when a Climate setting changes");
+
+            var latFix = Parse(LogFormat.Fix(new NavigatorFix { Day = 9, Hour = 23.5, Tool = "quadrant", Lat = 31.25, Error = 0.75 }));
+            Check(latFix.GetProperty("type").GetString() == "fix" && latFix.GetProperty("source").GetString() == "virtualcrew"
+                && latFix.GetProperty("tool").GetString() == "quadrant" && latFix.GetProperty("lat").GetDouble() == 31.25
+                && !latFix.TryGetProperty("lon", out _) && latFix.GetProperty("error").GetDouble() == 0.75
+                && latFix.GetProperty("day").GetInt32() == 9 && latFix.GetProperty("hour").GetDouble() == 23.5,
+                "a quadrant fix has its latitude and error, and no longitude");
+            Check(!latFix.TryGetProperty("windFrom", out _) && !latFix.TryGetProperty("boat", out _), "a fix without details leaves them out");
+            var named = Parse(LogFormat.Fix(new NavigatorFix { Tool = "quadrant", Lat = 31.25, Error = 0.75, Navigator = "Leofric" }));
+            Check(named.GetProperty("navigator").GetString() == "Leofric", "a fix names its navigator");
+            var detailed = Parse(LogFormat.Fix(new NavigatorFix { Tool = "quadrant", Lat = 31.25, Error = 0.75,
+                Details = new Reading { Lat = 31.123, Lon = -2.5, Boat = "medi medium", Course = 90.04, Knots = 5.26, WindFrom = 200.02, WindKnots = 12.34 } }));
+            Check(detailed.GetProperty("boat").GetString() == "medi medium" && detailed.GetProperty("course").GetDouble() == 90
+                && detailed.GetProperty("knots").GetDouble() == 5.3 && detailed.GetProperty("windFrom").GetDouble() == 200
+                && detailed.GetProperty("windKnots").GetDouble() == 12.3 && detailed.GetProperty("lat").GetDouble() == 31.25
+                && !detailed.TryGetProperty("lon", out _), "a fix carries the boat, course, speed and wind, but never the real position");
+            var lonFix = Parse(LogFormat.Fix(new NavigatorFix { Tool = "chronometer", Lon = -4.5, Error = 0 }));
+            Check(lonFix.GetProperty("lon").GetDouble() == -4.5 && !lonFix.TryGetProperty("lat", out _) && lonFix.GetProperty("error").GetDouble() == 0,
+                "a chronometer fix has its longitude, and an exact navigator's error is 0");
+            var bothFix = Parse(LogFormat.Fix(new NavigatorFix { Tool = "chronocompass", Lat = 35, Lon = 2.25, Error = 5 }));
+            Check(bothFix.GetProperty("lat").GetDouble() == 35 && bothFix.GetProperty("lon").GetDouble() == 2.25, "a chronocompass fix has both");
+            Check(LogFormat.NavigatorError(1) == 5 && LogFormat.NavigatorError(2) == 1 && LogFormat.NavigatorError(3) == 0.75
+                && LogFormat.NavigatorError(4) == 0.5 && LogFormat.NavigatorError(5) == 0.25 && LogFormat.NavigatorError(6) == 0
+                && LogFormat.NavigatorError(9) == 0, "navigator error by Intelligence, as Virtual Crew works it out");
+            Check(LogFormat.QuarterDegree(31.13) == 31.25 && LogFormat.QuarterDegree(-4.6) == -4.5 && LogFormat.QuarterDegree(2.0) == 2,
+                "fix coordinates to the nearest quarter degree");
+            Check(LogFormat.ToolName("SunCompass") == "sun-compass" && LogFormat.ToolName("Quadrant") == "quadrant"
+                && LogFormat.ToolName("Chronocompass") == "chronocompass", "tool names in fix lines");
+
             Check(LogFormat.Bearing(0, 1) == 0, "north is 0");
             Check(LogFormat.Bearing(1, 0) == 90, "east is 90");
             Check(LogFormat.Bearing(0, -1) == 180, "south is 180");

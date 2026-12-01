@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.6
+
+### Added
+- `Navigator fixes` records your [Virtual Crew](https://github.com/JohnGilb/SailwindVirtualCrew) navigator's position readings. The readings show a rough area based on what your navigator found taking their stats into account, and also display the navigator's name and the wind at the time of the reading. Enabling this setting disables standard auto and manual recordings while aboard, and is off by default (Thank you StormCleric on Discord for the suggestion)
+- With [Climate](https://github.com/bryon82/SailwindClimate) installed, recordings include its year length and wind settings, so Chartroom can draw its seasonal winds
+- Wind speed is recorded on the same scale as the [Windicators](https://github.com/NANDbrew/Windicators) anemometer, following its `Knots Conversion` setting
+
 ## 0.3.1
 
 ### Fixed

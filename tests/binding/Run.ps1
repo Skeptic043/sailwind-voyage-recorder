@@ -1,7 +1,9 @@
 #requires -PSEdition Desktop
 param(
     [string]$GameManagedDir = 'C:\Steam Games\steamapps\common\Sailwind\Sailwind_Data\Managed',
-    [string]$ReferenceDir = ''
+    [string]$ReferenceDir = '',
+    # Virtual Crew's DLL for the navigator fix patch. Defaults to the newest one in Mod Sync's library.
+    [string]$VirtualCrewDll = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,12 +63,33 @@ try {
     $harmony = [HarmonyLib.Harmony]::new('voyagerecorder.tests.binding')
     $patchClasses = @($assembly.GetTypes() | Where-Object {
         @($_.GetCustomAttributesData() | Where-Object { $_.AttributeType.FullName -eq 'HarmonyLib.HarmonyPatch' }).Count -gt 0
-    } | Sort-Object FullName)
+    } | Where-Object { $_.Name -ne 'NavigatorReadingPatch' } | Sort-Object FullName)
     if ($patchClasses.Count -eq 0) { throw 'No Harmony patch classes were discovered.' }
     foreach ($type in $patchClasses) {
         $patches = $harmony.CreateClassProcessor($type).Patch()
         if ($null -eq $patches -or $patches.Count -eq 0) { throw "Patch produced no binding: $($type.FullName)" }
         Write-Output "IL GENERATION PASS: $($type.FullName) ($($patches.Count) target(s))"
+    }
+    # The navigator fix patch targets Virtual Crew, which only BepInEx's loader can find in game, so it is bound
+    # here against Virtual Crew's own DLL.
+    if (-not $VirtualCrewDll) {
+        $library = Join-Path $env:LOCALAPPDATA 'SailwindModSynchronizer\library\mods\com.zorkinian.virtualcrew'
+        if (Test-Path -LiteralPath $library) {
+            $VirtualCrewDll = @(Get-ChildItem -LiteralPath $library -Directory | Where-Object { $_.Name -as [version] } |
+                Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'extracted\SailwindVirtualCrew\SailwindVirtualCrew.dll' } |
+                Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1)[0]
+        }
+    }
+    if ($VirtualCrewDll) {
+        $virtualCrew = [Reflection.Assembly]::LoadFrom($VirtualCrewDll)
+        $navigatorPatch = $assembly.GetType('VoyageRecorder.Plugin+NavigatorReadingPatch', $true)
+        $target = $navigatorPatch.GetMethod('Bind', $all).Invoke($null, @($virtualCrew))
+        if ($null -eq $target) { throw "Virtual Crew's navigator reading method was not found in $VirtualCrewDll" }
+        $postfix = [HarmonyLib.HarmonyMethod]::new($navigatorPatch.GetMethod('Postfix', $all))
+        [void]$harmony.Patch($target, $null, $postfix)
+        Write-Output "IL GENERATION PASS: VoyageRecorder.Plugin+NavigatorReadingPatch against $VirtualCrewDll"
+    } else {
+        Write-Output 'SKIP: navigator fix patch (no Virtual Crew DLL found; pass -VirtualCrewDll)'
     }
     [GenerationOnlyPatcher]::VerifyInvalidPrefixRejected($harmony)
     Write-Output 'CONTROL PASS: Harmony rejected an invalid prefix argument through the generation-only backend.'

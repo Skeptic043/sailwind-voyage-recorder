@@ -29,9 +29,10 @@ Settings can be changed after the first launch in `BepInEx/config/com.skeptic043
 | `Marker menu key` | `Shift + V` | The key that opens the marker menu. |
 | `Interval` | `60` | Seconds of game time between positions, from 10 to 600. |
 | `Start recording on load` | `false` | Start recording automatically when you load a save or start a new game. |
+| `Recording area` | `Anywhere` | `AboardOnly` limits automatic readings to when you're aboard a ship. `AshoreOnly` limits automatic readings to when you're ashore. |
+| `Navigator fixes` | `false` | Record only your Virtual Crew navigator's position readings, and how far off they could be. This turns off your usual position readings and the Location key, race markers and notes. Ports and landfalls are still recorded. |
 | `Sleep and wake readings` | `true` | Mark your position when you fall asleep and when you wake up. |
 | `Record during sleep` | `false` | Keep track of your position while you sleep. |
-| `Recording area` | `Anywhere` | `AboardOnly` limits automatic readings to when you're aboard a ship. `AshoreOnly` limits automatic readings to when you're ashore. |
 | `Boat` | `true` | Note which boat you are aboard. |
 | `Course and speed` | `true` | Note the boat's course and speed. |
 | `Wind` | `true` | Note the wind's direction and strength. |
@@ -47,7 +48,7 @@ Settings can be changed after the first launch in `BepInEx/config/com.skeptic043
 
 ## Compatibility
 
-No known incompatibilities. The `Missions` setting only functions in [Scrambled Seas](https://github.com/NANDbrew/scrambled-seas) worlds with its destination hint turned on.
+No known incompatibilities. The `Missions` setting only functions in [Scrambled Seas](https://github.com/NANDbrew/scrambled-seas) worlds with its destination hint turned on. `Navigator fixes` needs [Virtual Crew](https://github.com/JohnGilb/SailwindVirtualCrew).
 
 ## Credits
 

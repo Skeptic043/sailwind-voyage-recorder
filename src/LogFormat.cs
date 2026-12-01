@@ -20,6 +20,9 @@ namespace VoyageRecorder
         public double? Knots;
         public double? WindFrom;
         public double? WindKnots;
+        // The wind's speed on Windicators' anemometer scale: the game's own speed, or chip-log knots with its
+        // Knots Conversion on.
+        public double? WindSpeed;
         public int? Hull;
     }
 
@@ -103,6 +106,36 @@ namespace VoyageRecorder
     }
 
     /// <summary>
+    /// Climate's settings that shape its seasonal winds, as its own config holds them. A setting that couldn't be
+    /// read is null and left out.
+    /// </summary>
+    internal sealed class ClimateInfo
+    {
+        public string Version;
+        public int? YearLength;
+        public bool? CustomWinds;
+        public int? MaxWindSpeed;
+    }
+
+    /// <summary>
+    /// A position reading Virtual Crew's navigator reported: the tool, the latitude and/or longitude it gives as the
+    /// navigator shows them, and how far off either could be.
+    /// </summary>
+    internal struct NavigatorFix
+    {
+        public int Day;
+        public double Hour;
+        public string Tool;
+        public double? Lat;
+        public double? Lon;
+        public double Error;
+        // The navigator's name as Virtual Crew shows it, when known.
+        public string Navigator;
+        // The boat, course, speed and wind when the fix was taken; its own position isn't written.
+        public Reading Details;
+    }
+
+    /// <summary>
     /// A mission as the mission screen describes it: where it starts, where it goes, and the hint
     /// Scrambled Seas gives, either a heading on its compass or rounded coordinates, with the distance when shown.
     /// </summary>
@@ -138,6 +171,13 @@ namespace VoyageRecorder
         // Game speeds are metres per second; the game's own speedometer shows knots as m/s × 1.944.
         public const double KnotsPerMetrePerSecond = 1.944;
 
+        // Windicators' anemometer shows the game's wind speed as it is, or × 1.865 (its chip-log knots) with its
+        // Knots Conversion setting on.
+        public const double ChipLogKnotsPerGameSpeed = 1.865;
+
+        /// <summary>A wind speed as Windicators' anemometer scales it.</summary>
+        public static double AnemometerScale(double gameSpeed, bool knotsConversion) => gameSpeed * (knotsConversion ? ChipLogKnotsPerGameSpeed : 1.0);
+
         // Notes longer than this are cut; Chartroom keeps up to the same length.
         public const int MaxNoteLength = 20000;
 
@@ -150,11 +190,12 @@ namespace VoyageRecorder
         public static string Header(string modVersion, int slot) =>
             new Line("header").Text("format", Format).Int("version", Version).Text("mod", modVersion).Int("slot", slot).End();
 
-        public static string Session(int day, double hour, string game, WorldInfo world = null, IList<LoadedPlugin> plugins = null, RecorderKeys? keys = null)
+        public static string Session(int day, double hour, string game, WorldInfo world = null, IList<LoadedPlugin> plugins = null, RecorderKeys? keys = null, ClimateInfo climate = null)
         {
             var line = new Line("session").Int("day", day).Number("hour", hour, 4).Text("game", game);
             if (keys.HasValue) line.Object("keys", Keys(keys.Value));
             if (world != null) line.Object("world", World(world));
+            if (climate != null) line.Object("climate", Climate(climate));
             if (plugins != null)
             {
                 var entries = new List<Line>(plugins.Count);
@@ -170,6 +211,41 @@ namespace VoyageRecorder
 
         private static Line Keys(RecorderKeys keys) =>
             new Line().Text("record", keys.Record).Text("location", keys.Location).Text("marker", keys.Marker);
+
+        /// <summary>Written when one of Climate's settings changes during a session.</summary>
+        public static string ClimateChanged(ClimateInfo climate) => new Line("climate").Object("climate", Climate(climate)).End();
+
+        private static Line Climate(ClimateInfo climate) =>
+            new Line().Text("version", climate.Version).Int("yearLength", climate.YearLength)
+                .Bool("customWinds", climate.CustomWinds).Int("maxWindSpeed", climate.MaxWindSpeed);
+
+        public static string Fix(NavigatorFix fix) =>
+            new Line("fix").Int("day", fix.Day).Number("hour", fix.Hour, 4).Text("source", "virtualcrew").Text("tool", fix.Tool).Text("navigator", fix.Navigator)
+                .Number("lat", fix.Lat, 2).Number("lon", fix.Lon, 2).Number("error", fix.Error, 2)
+                .Text("boat", fix.Details.Boat).Number("course", fix.Details.Course, 1).Number("knots", fix.Details.Knots, 1)
+                .Number("windFrom", fix.Details.WindFrom, 1).Number("windKnots", fix.Details.WindKnots, 1)
+                .Number("windSpeed", fix.Details.WindSpeed, 1).End();
+
+        /// <summary>
+        /// How far off Virtual Crew's navigator can be in each coordinate, in degrees, by their Intelligence, as
+        /// Virtual Crew works it out.
+        /// </summary>
+        public static double NavigatorError(int intelligence) => intelligence == 1 ? 5.0 : Math.Max(0, (6 - intelligence) * 0.25);
+
+        /// <summary>A coordinate to the nearest quarter degree, as Virtual Crew's navigator shows it.</summary>
+        public static double QuarterDegree(double degrees) => (float)Math.Round(degrees / 0.25) * 0.25f;
+
+        /// <summary>A navigator tool's name in a fix line: "SunCompass" becomes "sun-compass".</summary>
+        public static string ToolName(string method)
+        {
+            var name = new StringBuilder();
+            foreach (char c in method ?? "")
+            {
+                if (char.IsUpper(c) && name.Length > 0) name.Append('-');
+                name.Append(char.ToLowerInvariant(c));
+            }
+            return name.ToString();
+        }
 
         private static Line World(WorldInfo world)
         {
@@ -202,7 +278,7 @@ namespace VoyageRecorder
                 .Text("event", reading.Event).Text("boat", reading.Boat)
                 .Number("course", reading.Course, 1).Number("knots", reading.Knots, 1)
                 .Number("windFrom", reading.WindFrom, 1).Number("windKnots", reading.WindKnots, 1)
-                .Int("hull", reading.Hull);
+                .Number("windSpeed", reading.WindSpeed, 1).Int("hull", reading.Hull);
 
         public static string Port(PortVisit visit) =>
             new Line("port").Int("day", visit.Day).Number("hour", visit.Hour, 4).Text("port", visit.Port).Int("island", visit.Island)
@@ -332,6 +408,12 @@ namespace VoyageRecorder
                 // Never write "-0".
                 if (rounded == 0) rounded = 0;
                 Name(name).Append(rounded.ToString("0." + new string('#', decimals), Invariant));
+                return this;
+            }
+
+            public Line Bool(string name, bool? value)
+            {
+                if (value.HasValue) Name(name).Append(value.Value ? "true" : "false");
                 return this;
             }
 

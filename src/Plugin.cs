@@ -11,10 +11,13 @@ using UnityEngine;
 namespace VoyageRecorder
 {
     [BepInPlugin(Id, "Voyage Recorder", Version)]
+    // Loaded first when installed, so navigator fixes can be hooked and Climate's settings followed from the start.
+    [BepInDependency(VirtualCrewId, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("com.raddude.climate", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.3.1";
+        public const string Version = "0.3.6";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -36,6 +39,7 @@ namespace VoyageRecorder
         private ConfigEntry<bool> recordMissions;
         private ConfigEntry<bool> portlessHints;
         private ConfigEntry<bool> secretHints;
+        private ConfigEntry<bool> navigatorFixes;
         private ConfigEntry<bool> showDot;
         private ConfigEntry<DotCorner> dotCorner;
         private ConfigEntry<DotSize> dotSize;
@@ -78,16 +82,21 @@ namespace VoyageRecorder
                 "Press to record your location once, whether or not you're recording.");
             markerKey = Config.Bind("Controls", "Marker menu key", new KeyboardShortcut(KeyCode.V, KeyCode.LeftShift),
                 "Press to mark a race start, checkpoint or finish, write a note about where you are, or undo your last mark, whether or not you're recording.");
+            // Configuration Manager lists a section's settings by Order, highest first.
             interval = Config.Bind("Recording", "Interval", 60, new ConfigDescription(
                 "Seconds between readings while recording, in game time.",
-                new AcceptableValueRange<int>(10, 600)));
-            startOnLoad = Config.Bind("Recording", "Start recording on load", false,
-                "Start recording by itself when you load a save or start a new game, once you're in the game.");
-            sleepReadings = Config.Bind("Recording", "Sleep and wake readings", true,
-                "Take a reading when you fall asleep and when you wake up.");
-            duringSleep = Config.Bind("Recording", "Record during sleep", false,
-                "Keep taking readings while you sleep.");
+                new AcceptableValueRange<int>(10, 600), new ConfigurationManagerAttributes { Order = 6 }));
+            startOnLoad = Config.Bind("Recording", "Start recording on load", false, new ConfigDescription(
+                "Start recording by itself when you load a save or start a new game, once you're in the game.", null,
+                new ConfigurationManagerAttributes { Order = 5 }));
             recordingArea = BindRecordingArea(Config);
+            navigatorFixes = Config.Bind("Recording", "Navigator fixes", false, new ConfigDescription(
+                "Record only your Virtual Crew navigator's position readings, with how far off they could be. NOTE: this turns off your usual position readings and the Location key, race markers and notes, so the chart shows only what your navigator found. Ports and landfalls are still recorded. Needs Virtual Crew.",
+                null, new ConfigurationManagerAttributes { Order = 3 }));
+            sleepReadings = Config.Bind("Recording", "Sleep and wake readings", true, new ConfigDescription(
+                "Take a reading when you fall asleep and when you wake up.", null, new ConfigurationManagerAttributes { Order = 2 }));
+            duringSleep = Config.Bind("Recording", "Record during sleep", false, new ConfigDescription(
+                "Keep taking readings while you sleep.", null, new ConfigurationManagerAttributes { Order = 1 }));
             recordBoat = Config.Bind("Details", "Boat", true, "Record which boat you are aboard.");
             recordCourse = Config.Bind("Details", "Course and speed", true, "Record the boat's course and speed.");
             recordWind = Config.Bind("Details", "Wind", true, "Record the wind's direction and strength.");
@@ -121,6 +130,15 @@ namespace VoyageRecorder
                 StartLandfallTimer();
             };
 
+            try
+            {
+                Discoveries.OnClimateChanged(ClimateChanged);
+            }
+            catch (Exception exception)
+            {
+                LogOnce("Voyage Recorder could not follow Climate's settings: " + exception);
+            }
+
             new Harmony(Id).PatchAll(typeof(Plugin).Assembly);
             Logger.LogInfo("Voyage Recorder loaded.");
         }
@@ -130,8 +148,9 @@ namespace VoyageRecorder
             bool onlyAboard = config.Bind("Recording", "Only while aboard", false,
                 new ConfigDescription("Used to choose the initial Recording area when upgrading.", null,
                     new ConfigurationManagerAttributes { Browsable = false })).Value;
-            return config.Bind("Recording", "Recording area", onlyAboard ? RecordingArea.AboardOnly : RecordingArea.Anywhere,
-                "Anywhere records in all locations. AboardOnly limits automatic readings to boats. AshoreOnly limits automatic readings, marks and notes to dry island ground, including docks.");
+            return config.Bind("Recording", "Recording area", onlyAboard ? RecordingArea.AboardOnly : RecordingArea.Anywhere, new ConfigDescription(
+                "Anywhere records in all locations. AboardOnly limits automatic readings to boats. AshoreOnly limits automatic readings, marks and notes to dry island ground, including docks.",
+                null, new ConfigurationManagerAttributes { Order = 4 }));
         }
 
         // The one per-frame cost: a single any-key query. The two keys are checked only after it.
@@ -167,6 +186,21 @@ namespace VoyageRecorder
             try
             {
                 Write(LogFormat.KeysChanged(Keys), GameState.day, Sun.sun.globalTime);
+            }
+            catch (Exception exception)
+            {
+                ReadingFailed(exception);
+            }
+        }
+
+        // Like a key change: a Climate setting changed during a session reaches Chartroom on the next line it reads.
+        private void ClimateChanged()
+        {
+            if (sessionPending || !CanRead) return;
+            try
+            {
+                ClimateInfo climate = Discoveries.Climate();
+                if (climate != null) Write(LogFormat.ClimateChanged(climate), GameState.day, Sun.sun.globalTime);
             }
             catch (Exception exception)
             {
@@ -414,6 +448,12 @@ namespace VoyageRecorder
 
         private bool AllowManualPosition(Transform boat)
         {
+            // Navigator fixes keep your exact position off the chart, so nothing records it by hand either.
+            if (NavigatorReplacesPositions)
+            {
+                Notify("Off while Navigator fixes is on");
+                return false;
+            }
             if (AllowsPosition(recordingArea.Value, boat, manual: true)) return true;
             Notify("Only available ashore");
             return false;
@@ -431,7 +471,7 @@ namespace VoyageRecorder
                     Vector3 globe = PlayerGlobe();
                     // Timed readings while standing still add nothing. Events can mark the same position again.
                     bool still = eventName == null && lastWritten.HasValue && GlobeMetres(lastWritten.Value, globe) < StillMetres;
-                    if (!still) WritePosition(eventName, boat, globe);
+                    if (!still && !NavigatorReplacesPositions) WritePosition(eventName, boat, globe);
                 }
                 if (recordPorts.Value) RecordPortDeparture();
             }
@@ -507,6 +547,7 @@ namespace VoyageRecorder
                 // currentWind is the air's velocity, so it points downwind; the wind comes from the opposite way.
                 Vector3 wind = Wind.currentWind;
                 reading.WindKnots = Knots(wind);
+                reading.WindSpeed = LogFormat.AnemometerScale(new Vector2(wind.x, wind.z).magnitude, Discoveries.WindicatorsKnots);
                 reading.WindFrom = LogFormat.Bearing(-wind.x, -wind.z);
             }
             return reading;
@@ -558,7 +599,7 @@ namespace VoyageRecorder
 
         internal static void LogOnce(string message)
         {
-            if (logged.Add(message)) log.LogWarning(message);
+            if (logged.Add(message)) log?.LogWarning(message);
         }
 
         private void Write(string line, int day, double hour)
@@ -571,7 +612,8 @@ namespace VoyageRecorder
                 Directory.CreateDirectory(folder);
                 text += LogFormat.Header(Version, SaveSlots.currentSlot);
             }
-            if (sessionPending) text += LogFormat.Session(day, hour, GameId, Optional(Discoveries.World, "the world"), Optional(Discoveries.Plugins, "the loaded mods"), Keys);
+            if (sessionPending) text += LogFormat.Session(day, hour, GameId, Optional(Discoveries.World, "the world"), Optional(Discoveries.Plugins, "the loaded mods"), Keys,
+                Optional(Discoveries.Climate, "Climate's settings"));
             text += line;
             // Opened, appended and closed each time, so Chartroom can read while the game writes.
             File.AppendAllText(path, text);

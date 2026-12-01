@@ -39,6 +39,15 @@ From 0.2.0, the session line also describes the world, the loaded mods and Voyag
 | `world` | `{"kind":"vanilla"}` when Scrambled Seas is absent or turned off for this game. A Scrambled Seas world contains the settings stored in its save (`seed` and the other fields from the Scrambled Seas save file), `scrambler` (its world format version), `scrambledSeas` (the mod's version), and `layout`, a 16-digit fingerprint of the island positions it produced. Sessions with the same `layout` use the same map. This field is left out when the Scrambled Seas save cannot be read. |
 | `plugins` | Every loaded BepInEx plugin, identified by `guid`, `name` and `version` and sorted by `guid`. |
 | `keys` | Voyage Recorder's own `record`, `location` and `marker` keys, written as BepInEx stores them in its configuration, such as `J` or `V + LeftShift`. |
+| `climate` | From 0.3.6, when Climate is installed: its `version` and the settings that shape its seasonal winds, read from its configuration. `yearLength` is `Days In A Year` (92 or 365), `customWinds` is `Enable Custom Winds`, and `maxWindSpeed` is `Maximum Trade Wind Speed`. A setting that couldn't be read is left out. |
+
+### climate
+
+From 0.3.6. Written when one of those Climate settings changes during a session, using the same `climate` object as the session line.
+
+```json
+{"type":"climate","utc":1794744000.5,"climate":{"version":"1.5.1","yearLength":92,"customWinds":true,"maxWindSpeed":22}}
+```
 
 ### keys
 
@@ -64,7 +73,8 @@ From 0.2.0. Written when the player changes one of Voyage Recorder's keys during
 | `course` | no | The boat's course over ground as a compass bearing, 0 to under 360. Left out when the boat is at rest. |
 | `knots` | no | The boat's speed over ground in knots, as the game's speedometer measures it. |
 | `windFrom` | no | The compass bearing the wind blows from. |
-| `windKnots` | no | The wind's speed in knots. |
+| `windKnots` | no | The wind's speed in knots (metres per second × 1.944). |
+| `windSpeed` | no | From 0.3.6, the wind's speed as Windicators' anemometer scales it: the game's own speed, or chip-log knots (× 1.865) with Windicators' `Knots Conversion` on. Like the other wind fields it is the true wind, not the wind felt on a moving boat. |
 | `hull` | no | The boat's hull damage in percent, 0 to 100. Left out ashore. |
 | `id` | no | From 0.2.2, 12 hexadecimal digits on a `mark` or race marker, so an `undo` line can name it. |
 
@@ -158,6 +168,25 @@ Gold Rock City adds Eleann Island and Saffron, and Fort Aestrin adds Bone Isle.
 | `heading`, `points` | no | The direction shown, in degrees, on a compass of `points` directions. |
 | `approxLat`, `approxLon`, `decimals` | no | The coordinates shown, rounded to `decimals` places. |
 | `miles` | no | The distance shown, in miles, which equal a chart's nautical miles. Left out when Scrambled Seas hides it. |
+
+### fix
+
+From 0.3.6, with Virtual Crew installed and `Navigator fixes` on. Written while recording when the Virtual Crew navigator finishes a position reading. Failed readings, in rain or a storm, write nothing. With `Navigator fixes` on, fixes take the place of the automatic `position` lines: timed readings, `start`, `stop`, `sleep` and `wake` aren't written, and the Location key, race markers and notes are turned off, so the recording holds only what the navigator found. Ports and landfalls are still written.
+
+```json
+{"type":"fix","utc":1794744000.5,"day":12,"hour":13.1,"source":"virtualcrew","tool":"quadrant","lat":31.25,"error":0.75,"boat":"medi medium","course":214.3,"knots":5.8,"windFrom":71,"windKnots":11.2}
+```
+
+| Field | Always | Meaning |
+| --- | --- | --- |
+| `source` | yes | `virtualcrew`. |
+| `navigator` | no | The navigator's name as Virtual Crew shows it. |
+| `tool` | yes | The instrument the navigator used: `quadrant`, `sun-compass`, `chronometer` or `chronocompass`. |
+| `lat`, `lon` | no | The coordinates the navigator reported, rounded to the nearest quarter degree as Virtual Crew shows them. Only those the tool gives are written: the quadrant and sun compass give latitude, the chronometer gives longitude, and the chronocompass gives both. |
+| `error` | yes | How far off each coordinate could be before rounding, in degrees, from the navigator's Intelligence: 5 at 1, then 1, 0.75, 0.5 and 0.25, and 0 from 6. |
+| `boat`, `course`, `knots`, `windFrom`, `windKnots`, `windSpeed` | no | As in a `position` line, when the fix was taken, and left out the same way. The fix never holds your real position. |
+
+`day` and `hour` are Voyage Recorder's own clock, as on every other line.
 
 ### undo
 
