@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.5
+
+### New
+- Track range selectors (`From` / `To`) and a live map preview with the travel line on the in-game [Chartroom Voyages](https://skeptic043.github.io/sailwind-chartroom-voyages/) `Publish Current Voyage` and race submission screens
+- Automatic race leg detection and local checkpoint validation before submitting a race run from the harbor board
+- `Create Simple Race` page on the harbor board with a live map preview, port picker, `Use Track Waypoints` to build a race from recorded port visits or manual Location marks, and automatic world publishing for new Scrambled Seas worlds
+- Unified coastline outlines across all harbor board maps, showing only islands you have visited in Scrambled Seas unless `Show Spoilers` is turned on
+
+### Changed
+- Manual Location marks, race markers, and notes now remain enabled when `Navigator fixes` is turned on rather than being disabled (thanks StormCleric on Discord for the suggestion)
+
+### Fixed
+- Pressing `Escape` in the harbor board menu now closes it directly instead of opening Sailwind's pause menu
+
 ## 0.4.0
 
 ### Added

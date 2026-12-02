@@ -16,8 +16,8 @@ namespace VoyageRecorder
     /// </summary>
     internal sealed class VoyageBoardUI : MonoBehaviour
     {
-        private enum PageKind { Home, Races, CourseDetail, CourseDescription, Worlds, WorldDetail, ConfirmPublish, Account }
-        private enum EditField { None, VoyageName, WorldName }
+        private enum PageKind { Home, Races, CourseDetail, CourseDescription, Worlds, WorldDetail, ConfirmPublish, CreateRace, Account }
+        private enum EditField { None, VoyageName, WorldName, RaceName }
 
         private const float MaxButtonText = .0125f;
         private const float PaperWidth = 6.2f, PaperHeight = 4.4f, PaperScreenHeight = 1.07f, PaperScreenWidth = 1.05f;
@@ -57,10 +57,16 @@ namespace VoyageRecorder
             public bool IsRaceRun;
             public string CourseId;
             public string CourseName;
+            public ChartroomCatalog.CourseBoard Course;
             public string VoyageName;
             public bool CreatesNewWorld;
             public string WorldName;
+            public VoyageExport.ParsedLog Log;
+            public List<VoyageExport.TrackAnchor> Anchors;
+            public int FromAnchorIdx;
+            public int ToAnchorIdx;
             public VoyageExport.ExportResult Export;
+            public VoyageExport.RaceCheckResult RaceCheck;
             public string SavedPath;
             public PageKind ReturnPage;
         }
@@ -85,7 +91,7 @@ namespace VoyageRecorder
         private BoardButton cornerGithubBtn;
 
         // Home page widgets
-        private BoardButton homeRacesBtn, homeWorldsBtn, homeActiveRaceBtn, homePublishVoyageBtn, homeWebsiteBtn;
+        private BoardButton homeRacesBtn, homeWorldsBtn, homeActiveRaceBtn, homePublishVoyageBtn, homeCreateRaceBtn, homeWebsiteBtn;
         private TextMesh homeInfoText;
 
         // Paginated list rows (7/page for both Races and Worlds) with aligned left / middle / right columns
@@ -104,10 +110,19 @@ namespace VoyageRecorder
         // Full description page
         private TextMesh fullDescBodyText;
 
-        // Confirm publish widgets (with editable Voyage Name and optional World Name)
-        private TextMesh confirmBodyText;
-        private BoardButton confirmVoyageNameBtn, confirmWorldNameBtn, confirmYesBtn, confirmCancelBtn;
+        // Confirm publish widgets (with editable Voyage Name, optional World Name, and track range selectors)
+        private TextMesh confirmBodyText, confirmFromLabel, confirmToLabel;
+        private BoardButton confirmVoyageNameBtn, confirmWorldNameBtn, confirmFromPrevBtn, confirmFromNextBtn, confirmToPrevBtn, confirmToNextBtn, confirmYesBtn;
         private EditField editingField = EditField.None;
+
+        // Simple port-to-port race creation widgets
+        private BoardButton raceNameBtn, raceOrderBtn, raceStopPrevBtn, raceStopNextBtn, raceAddStopBtn, raceRemoveStopBtn, raceFromWaypointsBtn, racePublishBtn;
+        private TextMesh raceStopLabel, raceStopsText, raceNoteText;
+        private string draftRaceName = "";
+        private bool draftRaceOrdered = true;
+        private List<VoyageExport.CourseStopInput> availableStops = new List<VoyageExport.CourseStopInput>();
+        private readonly List<VoyageExport.CourseStopInput> draftRaceStops = new List<VoyageExport.CourseStopInput>();
+        private int stopPickerIndex;
 
         // Account page widgets
         private TextMesh accountBodyText;
@@ -178,17 +193,22 @@ namespace VoyageRecorder
             GameState.wasInSettingsMenu = false;
         }
 
+        internal void CloseFromEscape()
+        {
+            if (editingField != EditField.None)
+            {
+                editingField = EditField.None;
+                Refresh();
+                return;
+            }
+            Close();
+        }
+
         private void Update()
         {
             if (GameState.currentlyLoading || holder == null) { Close(); return; }
 
-            if (Input.GetKeyDown(KeyCode.Escape))
-            {
-                Close();
-                return;
-            }
-
-            if (editingField != EditField.None && currentPage == PageKind.ConfirmPublish && pendingPublish != null)
+            if (editingField != EditField.None && ((currentPage == PageKind.ConfirmPublish && pendingPublish != null) || currentPage == PageKind.CreateRace))
                 ReadNameInput();
 
             float wheel = Input.GetAxis("Mouse ScrollWheel");
@@ -200,7 +220,9 @@ namespace VoyageRecorder
 
         private void ReadNameInput()
         {
-            string before = editingField == EditField.WorldName ? (pendingPublish.WorldName ?? "") : (pendingPublish.VoyageName ?? "");
+            string before = editingField == EditField.WorldName ? (pendingPublish?.WorldName ?? "")
+                : editingField == EditField.RaceName ? (draftRaceName ?? "")
+                : (pendingPublish?.VoyageName ?? "");
             string cur = before;
             EditField beforeField = editingField;
             foreach (char ch in Input.inputString)
@@ -211,8 +233,9 @@ namespace VoyageRecorder
             }
             if (cur != before || editingField != beforeField)
             {
-                if (beforeField == EditField.WorldName) pendingPublish.WorldName = cur;
-                else pendingPublish.VoyageName = cur;
+                if (beforeField == EditField.WorldName && pendingPublish != null) pendingPublish.WorldName = cur;
+                else if (beforeField == EditField.RaceName) draftRaceName = cur;
+                else if (pendingPublish != null) pendingPublish.VoyageName = cur;
                 Refresh();
             }
         }
@@ -232,7 +255,7 @@ namespace VoyageRecorder
                 }
             }
             if (next == null || !Input.GetMouseButtonDown(0)) return;
-            if (next != confirmVoyageNameBtn && next != confirmWorldNameBtn) editingField = EditField.None;
+            if (next != confirmVoyageNameBtn && next != confirmWorldNameBtn && next != raceNameBtn) editingField = EditField.None;
             var clickSounds = UISoundPlayer.instance;
             if (clickSounds != null) clickSounds.PlayUIClickSound();
             next.OnActivate();
@@ -300,6 +323,11 @@ namespace VoyageRecorder
             }));
         }
 
+        private List<ChartPreview.WorldIsland> IslandsForWorld(string worldKey) =>
+            string.Equals(worldKey, plugin.CurrentWorldKey(), StringComparison.OrdinalIgnoreCase)
+                ? plugin.CurrentWorldIslands(onlyVisited: !showSpoilers)
+                : null;
+
         private void OpenCourseDetail(string courseId)
         {
             if (busy || plugin?.SiteClient == null) return;
@@ -316,7 +344,8 @@ namespace VoyageRecorder
                 currentPage = PageKind.CourseDetail;
                 statusMessage = "";
                 UploadAndPinChart(ChartPreview.RenderCourse(board, ChartTexW, ChartTexH,
-                    plugin.CurrentPlayerGlobe()?.z, plugin.CurrentPlayerGlobe()?.x, showSpoilers: false));
+                    plugin.CurrentPlayerGlobe()?.z, plugin.CurrentPlayerGlobe()?.x, showSpoilers: false,
+                    worldIslands: IslandsForWorld(board.World)));
                 Refresh();
             }));
         }
@@ -336,7 +365,8 @@ namespace VoyageRecorder
                 detailListPageIndex = 0;
                 currentPage = PageKind.WorldDetail;
                 statusMessage = "";
-                UploadAndPinChart(ChartPreview.RenderWorld(world, ChartTexW, ChartTexH, showSpoilers: false));
+                UploadAndPinChart(ChartPreview.RenderWorld(world, ChartTexW, ChartTexH, showSpoilers: false,
+                    worldIslands: IslandsForWorld(world.Key)));
                 Refresh();
             }));
         }
@@ -347,11 +377,23 @@ namespace VoyageRecorder
             if (currentPage == PageKind.CourseDetail && selectedBoard != null)
             {
                 UploadAndPinChart(ChartPreview.RenderCourse(selectedBoard, ChartTexW, ChartTexH,
-                    plugin.CurrentPlayerGlobe()?.z, plugin.CurrentPlayerGlobe()?.x, showSpoilers));
+                    plugin.CurrentPlayerGlobe()?.z, plugin.CurrentPlayerGlobe()?.x, showSpoilers,
+                    worldIslands: IslandsForWorld(selectedBoard.World)));
             }
             else if (currentPage == PageKind.WorldDetail && selectedWorld != null)
             {
-                UploadAndPinChart(ChartPreview.RenderWorld(selectedWorld, ChartTexW, ChartTexH, showSpoilers));
+                UploadAndPinChart(ChartPreview.RenderWorld(selectedWorld, ChartTexW, ChartTexH, showSpoilers,
+                    worldIslands: IslandsForWorld(selectedWorld.Key)));
+            }
+            else if (currentPage == PageKind.ConfirmPublish)
+            {
+                UpdatePendingMapPreview();
+            }
+            else if (currentPage == PageKind.CreateRace)
+            {
+                availableStops = plugin.AvailableRaceStops(onlyVisited: !showSpoilers);
+                stopPickerIndex = 0;
+                UpdateDraftCoursePreview();
             }
             Refresh();
         }
@@ -389,7 +431,12 @@ namespace VoyageRecorder
             if (busy) return;
             try
             {
-                var exported = plugin.ExportCurrentVoyage(raceStretchOnly: false, name: "Voyage", out string savedPath);
+                var log = plugin.LoadCurrentLog();
+                var anchors = VoyageExport.BuildTrackAnchors(log);
+                int fromIdx = 0;
+                int toIdx = Math.Max(0, anchors.Count - 1);
+                var exported = VoyageExport.BuildVoyageJson(log, Plugin.Version, raceStretchOnly: false, name: "Voyage", includeMarks: true,
+                    fromIndex: anchors[fromIdx].PointIndex, toIndex: anchors[toIdx].PointIndex);
                 bool isScrambled = exported.World != null && exported.World.Str("kind") == "scrambled";
                 bool createsNewWorld = isScrambled && !plugin.SiteClient.IsWorldPublished(exported.WorldKey);
                 pendingPublish = new PendingPublish
@@ -398,13 +445,17 @@ namespace VoyageRecorder
                     VoyageName = "My Voyage",
                     CreatesNewWorld = createsNewWorld,
                     WorldName = createsNewWorld ? plugin.CurrentWorldFriendlyName() : "",
+                    Log = log,
+                    Anchors = anchors,
+                    FromAnchorIdx = fromIdx,
+                    ToAnchorIdx = toIdx,
                     Export = exported,
-                    SavedPath = savedPath,
                     ReturnPage = currentPage
                 };
                 editingField = EditField.None;
                 currentPage = PageKind.ConfirmPublish;
                 statusMessage = "";
+                UpdatePendingMapPreview();
                 Refresh();
             }
             catch (Exception ex)
@@ -419,21 +470,35 @@ namespace VoyageRecorder
             if (selectedBoard == null || busy) return;
             try
             {
-                var exported = plugin.ExportCurrentVoyage(raceStretchOnly: true, name: selectedBoard.Name, out string savedPath);
+                var log = plugin.LoadCurrentLog();
+                var anchors = VoyageExport.BuildTrackAnchors(log);
+                VoyageExport.FindRaceRange(log, selectedBoard, out int fromPoint, out int toPoint);
+                int fromIdx = NearestAnchorIndex(anchors, fromPoint, preferEarlier: true);
+                int toIdx = NearestAnchorIndex(anchors, toPoint, preferEarlier: false);
+                if (toIdx <= fromIdx && anchors.Count > 1)
+                {
+                    if (toIdx < anchors.Count - 1) toIdx = fromIdx + 1;
+                    else fromIdx = Math.Max(0, toIdx - 1);
+                }
                 pendingPublish = new PendingPublish
                 {
                     IsRaceRun = true,
                     CourseId = selectedBoard.Id,
                     CourseName = selectedBoard.Name,
+                    Course = selectedBoard,
                     VoyageName = selectedBoard.Name,
                     CreatesNewWorld = false,
-                    Export = exported,
-                    SavedPath = savedPath,
+                    Log = log,
+                    Anchors = anchors,
+                    FromAnchorIdx = fromIdx,
+                    ToAnchorIdx = toIdx,
                     ReturnPage = PageKind.CourseDetail
                 };
+                RebuildPendingPreview();
                 editingField = EditField.None;
                 currentPage = PageKind.ConfirmPublish;
                 statusMessage = "";
+                UpdatePendingMapPreview();
                 Refresh();
             }
             catch (Exception ex)
@@ -441,6 +506,254 @@ namespace VoyageRecorder
                 statusMessage = Trim(ex.Message, 75);
                 Refresh();
             }
+        }
+
+        private static int NearestAnchorIndex(List<VoyageExport.TrackAnchor> anchors, int pointIndex, bool preferEarlier)
+        {
+            if (anchors == null || anchors.Count == 0) return 0;
+            int best = 0;
+            int bestDist = int.MaxValue;
+            for (int i = 0; i < anchors.Count; i++)
+            {
+                int dist = Math.Abs(anchors[i].PointIndex - pointIndex);
+                if (dist < bestDist || (dist == bestDist && (preferEarlier ? anchors[i].PointIndex <= pointIndex : anchors[i].PointIndex >= pointIndex)))
+                {
+                    bestDist = dist;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        private void StepPendingRange(bool isFrom, int delta)
+        {
+            if (pendingPublish == null || pendingPublish.Anchors == null || pendingPublish.Anchors.Count < 2 || busy) return;
+            if (isFrom)
+            {
+                int next = Mathf.Clamp(pendingPublish.FromAnchorIdx + delta, 0, pendingPublish.ToAnchorIdx - 1);
+                if (next == pendingPublish.FromAnchorIdx) return;
+                pendingPublish.FromAnchorIdx = next;
+            }
+            else
+            {
+                int next = Mathf.Clamp(pendingPublish.ToAnchorIdx + delta, pendingPublish.FromAnchorIdx + 1, pendingPublish.Anchors.Count - 1);
+                if (next == pendingPublish.ToAnchorIdx) return;
+                pendingPublish.ToAnchorIdx = next;
+            }
+            RebuildPendingPreview();
+            Refresh();
+        }
+
+        private void RebuildPendingPreview()
+        {
+            if (pendingPublish?.Log == null || pendingPublish.Anchors == null || pendingPublish.Anchors.Count < 2) return;
+            int fromPt = pendingPublish.Anchors[pendingPublish.FromAnchorIdx].PointIndex;
+            int toPt = pendingPublish.Anchors[pendingPublish.ToAnchorIdx].PointIndex;
+            try
+            {
+                pendingPublish.Export = VoyageExport.BuildVoyageJson(pendingPublish.Log, Plugin.Version, raceStretchOnly: false,
+                    name: pendingPublish.VoyageName ?? "", includeMarks: true, fromIndex: fromPt, toIndex: toPt);
+                pendingPublish.RaceCheck = pendingPublish.IsRaceRun && pendingPublish.Course != null
+                    ? VoyageExport.ValidateRaceRun(pendingPublish.Log, pendingPublish.Course, fromPt, toPt)
+                    : null;
+                UpdatePendingMapPreview();
+                statusMessage = "";
+            }
+            catch (Exception ex)
+            {
+                statusMessage = Trim(ex.Message, 75);
+            }
+        }
+
+        private void UpdatePendingMapPreview()
+        {
+            if (pendingPublish?.Log == null || pendingPublish.Anchors == null || pendingPublish.Anchors.Count < 2) return;
+            int fromPt = pendingPublish.Anchors[pendingPublish.FromAnchorIdx].PointIndex;
+            int toPt = pendingPublish.Anchors[pendingPublish.ToAnchorIdx].PointIndex;
+            UploadAndPinChart(ChartPreview.RenderTrackSelection(pendingPublish.Log, fromPt, toPt, ChartTexW, ChartTexH, showSpoilers,
+                worldIslands: plugin.CurrentWorldIslands(onlyVisited: !showSpoilers)));
+        }
+
+        private void UpdateDraftCoursePreview()
+        {
+            var globe = plugin.CurrentPlayerGlobe();
+            UploadAndPinChart(ChartPreview.RenderDraftCourse(draftRaceStops, plugin.CurrentWorldKey(), draftRaceOrdered,
+                globe?.z, globe?.x, ChartTexW, ChartTexH, showSpoilers,
+                worldIslands: plugin.CurrentWorldIslands(onlyVisited: !showSpoilers)));
+        }
+
+        private void OpenCreateRace()
+        {
+            availableStops = plugin.AvailableRaceStops(onlyVisited: !showSpoilers);
+            stopPickerIndex = 0;
+            if (string.IsNullOrEmpty(draftRaceName)) draftRaceName = "";
+            editingField = EditField.None;
+            currentPage = PageKind.CreateRace;
+            statusMessage = "";
+            UpdateDraftCoursePreview();
+            Refresh();
+        }
+
+        private void LoadWaypointsIntoRace()
+        {
+            if (busy) return;
+            try
+            {
+                var log = plugin.LoadCurrentLog();
+                var waypoints = VoyageExport.ExtractWaypointsFromLog(log);
+                if (waypoints.Count < 2)
+                {
+                    statusMessage = "Need at least 2 port visits or manual Location marks in your log.";
+                    Refresh();
+                    return;
+                }
+                draftRaceStops.Clear();
+                draftRaceStops.AddRange(waypoints);
+                statusMessage = "Loaded " + waypoints.Count + " waypoints from your recorded voyage.";
+                UpdateDraftCoursePreview();
+                Refresh();
+            }
+            catch (Exception ex)
+            {
+                statusMessage = Trim(ex.Message, 75);
+                Refresh();
+            }
+        }
+
+        private void StepStopPicker(int delta)
+        {
+            if (availableStops == null || availableStops.Count == 0 || busy) return;
+            stopPickerIndex = (stopPickerIndex + delta + availableStops.Count) % availableStops.Count;
+            Refresh();
+        }
+
+        private void AddPickedStop()
+        {
+            if (availableStops == null || availableStops.Count == 0 || busy) return;
+            if (draftRaceStops.Count >= 12)
+            {
+                statusMessage = "Simple races support up to 12 stops. Use Chartroom for longer courses.";
+                Refresh();
+                return;
+            }
+            var stop = availableStops[stopPickerIndex];
+            if (draftRaceStops.Count > 0 && string.Equals(draftRaceStops[draftRaceStops.Count - 1].Name, stop.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                statusMessage = "Pick a different port for the next stop.";
+                Refresh();
+                return;
+            }
+            draftRaceStops.Add(stop);
+            statusMessage = "";
+            UpdateDraftCoursePreview();
+            Refresh();
+        }
+
+        private void RemoveLastStop()
+        {
+            if (draftRaceStops.Count == 0 || busy) return;
+            draftRaceStops.RemoveAt(draftRaceStops.Count - 1);
+            statusMessage = "";
+            UpdateDraftCoursePreview();
+            Refresh();
+        }
+
+        private void PublishSimpleRace()
+        {
+            if (busy) return;
+            editingField = EditField.None;
+            string name = (draftRaceName ?? "").Trim();
+            if (string.IsNullOrEmpty(name))
+            {
+                statusMessage = "Click Race Name above and type a name for your race.";
+                Refresh();
+                return;
+            }
+            if (!NameFilter.IsAllowed(name, out string nErr))
+            {
+                statusMessage = nErr;
+                Refresh();
+                return;
+            }
+            if (draftRaceStops.Count < 2)
+            {
+                statusMessage = "Add at least a start port and finish port.";
+                Refresh();
+                return;
+            }
+
+            string worldKey = plugin.CurrentWorldKey();
+            string author = plugin.SiteClient.IsSignedIn ? plugin.SiteClient.SignedInUser : "";
+            string courseJson;
+            string courseId;
+            try
+            {
+                courseJson = VoyageExport.BuildSimpleCourseJson(name, worldKey, author, draftRaceStops, draftRaceOrdered, "", out courseId);
+            }
+            catch (Exception ex)
+            {
+                statusMessage = Trim(ex.Message, 75);
+                Refresh();
+                return;
+            }
+
+            string savedPath = plugin.SaveCourseDraft(courseId, courseJson);
+            string body = VoyageExport.CreateCourseIssueBody(courseJson);
+            string title = "Create race: " + name;
+            string fallbackUrl = VoyageExport.CreateCourseFormUrl();
+            bool canDirect = plugin.SiteClient.IsSignedIn && body.Length <= VoyageExport.MaxInlineIssueBytes;
+
+            string worldIssueBody = null;
+            string worldName = plugin.CurrentWorldFriendlyName();
+            if (canDirect && !string.Equals(worldKey, "vanilla", StringComparison.OrdinalIgnoreCase) && !plugin.SiteClient.IsWorldPublished(worldKey))
+            {
+                try
+                {
+                    var wInfo = Discoveries.World();
+                    if (wInfo != null && wInfo.Scrambled)
+                        worldIssueBody = VoyageExport.FeatureWorldIssueBody(worldName, VoyageExport.WorldToDictionary(wInfo));
+                }
+                catch { /* best-effort world publish */ }
+            }
+
+            if (canDirect)
+            {
+                busy = true;
+                statusMessage = "";
+                Refresh();
+                StartCoroutine(SubmitCourseRoutine(name, worldName, worldIssueBody, title, body, fallbackUrl, savedPath));
+            }
+            else
+            {
+                plugin.OpenBrowserFallback(fallbackUrl, savedPath);
+                statusMessage = "Saved .course.json and opened the browser form.";
+                Plugin.Notify("Saved .course.json for browser upload");
+                Refresh();
+            }
+        }
+
+        private IEnumerator SubmitCourseRoutine(string raceName, string worldName, string worldIssueBody, string title, string body, string fallbackUrl, string savedPath)
+        {
+            if (!string.IsNullOrEmpty(worldIssueBody))
+                yield return plugin.SiteClient.SubmitIssue("Publish world: " + worldName, worldIssueBody, "feature-world", _ => { });
+
+            ChartroomClient.SubmitResult result = null;
+            yield return plugin.SiteClient.SubmitIssue(title, body, "create-course", r => result = r);
+            busy = false;
+            if (result != null && result.Ok)
+            {
+                draftRaceName = "";
+                draftRaceStops.Clear();
+                statusMessage = "";
+                Plugin.Notify("Published race \"" + raceName + "\" to Chartroom Voyages");
+                currentPage = PageKind.Home;
+            }
+            else
+            {
+                statusMessage = "Direct upload failed: " + Trim(result?.Error ?? "unknown error", 55);
+                plugin.OpenBrowserFallback(fallbackUrl, savedPath);
+            }
+            Refresh();
         }
 
         private void ExecuteConfirmedPublish()
@@ -473,7 +786,9 @@ namespace VoyageRecorder
             string savedPath;
             try
             {
-                exported = plugin.ExportCurrentVoyage(raceStretchOnly: job.IsRaceRun, name: chosenVoyageName, out savedPath);
+                int fromPt = job.Anchors != null && job.Anchors.Count > 0 ? job.Anchors[job.FromAnchorIdx].PointIndex : 0;
+                int toPt = job.Anchors != null && job.Anchors.Count > 0 ? job.Anchors[job.ToAnchorIdx].PointIndex : (job.Log.Points.Count - 1);
+                exported = plugin.ExportVoyageRange(job.Log, fromPt, toPt, chosenVoyageName, job.IsRaceRun, out savedPath);
             }
             catch (Exception ex)
             {
@@ -673,7 +988,8 @@ namespace VoyageRecorder
                     {
                         selectedBoard = board;
                         UploadAndPinChart(ChartPreview.RenderCourse(board, ChartTexW, ChartTexH,
-                            plugin.CurrentPlayerGlobe()?.z, plugin.CurrentPlayerGlobe()?.x));
+                            plugin.CurrentPlayerGlobe()?.z, plugin.CurrentPlayerGlobe()?.x,
+                            worldIslands: IslandsForWorld(board.World)));
                     }
                     Refresh();
                 }));
@@ -721,6 +1037,9 @@ namespace VoyageRecorder
 
                 SetVisible(homePublishVoyageBtn, true);
                 SetText(homePublishVoyageBtn, "Publish Current Voyage", Ink);
+
+                SetVisible(homeCreateRaceBtn, true);
+                SetText(homeCreateRaceBtn, "Create Simple Race", Ink);
 
                 SetVisible(homeWebsiteBtn, true);
 
@@ -929,20 +1248,98 @@ namespace VoyageRecorder
                         editingField == EditField.WorldName ? AccentInk : Ink);
                 }
 
+                chartQuadGo.SetActive(true);
+                chartLegendText.gameObject.SetActive(true);
+                chartLegendText.text = "Gold: selected · Green: start · Red: end";
+                SetVisible(detailSpoilersBtn, true);
+                SetText(detailSpoilersBtn, showSpoilers ? "Show Spoilers: On" : "Show Spoilers: Off", showSpoilers ? AccentInk : Ink);
+
+                bool hasAnchors = pendingPublish.Anchors != null && pendingPublish.Anchors.Count >= 2;
+                SetVisible(confirmFromPrevBtn, hasAnchors);
+                SetVisible(confirmFromNextBtn, hasAnchors);
+                SetVisible(confirmToPrevBtn, hasAnchors);
+                SetVisible(confirmToNextBtn, hasAnchors);
+                if (hasAnchors)
+                {
+                    confirmFromLabel.gameObject.SetActive(true);
+                    confirmToLabel.gameObject.SetActive(true);
+                    confirmFromLabel.text = "From: " + Trim(pendingPublish.Anchors[pendingPublish.FromAnchorIdx].Label, 24);
+                    confirmToLabel.text = "To:   " + Trim(pendingPublish.Anchors[pendingPublish.ToAnchorIdx].Label, 24);
+                }
+
                 var infoLines = new List<string>();
-                if (pendingPublish.IsRaceRun) infoLines.Add("Race:     " + pendingPublish.CourseName);
-                infoLines.Add("World:    " + worldName);
-                if (seed.HasValue) infoLines.Add("Seed:     " + seed.Value);
-                infoLines.Add(string.Format(CultureInfo.InvariantCulture, "Track:    {0} positions · {1:0.#} nm · {2}", exp.PointCount, exp.DistanceNm, duration));
-                infoLines.Add("Boat:     " + boat);
-                infoLines.Add("Upload:   " + method);
+                if (pendingPublish.IsRaceRun) infoLines.Add("Race:   " + Trim(pendingPublish.CourseName, 26));
+                infoLines.Add("World:  " + Trim(worldName, 26));
+                if (seed.HasValue) infoLines.Add("Seed:   " + seed.Value);
+                infoLines.Add(string.Format(CultureInfo.InvariantCulture, "Track:  {0} pts · {1:0.#} nm · {2}", exp.PointCount, exp.DistanceNm, duration));
+                if (pendingPublish.IsRaceRun && pendingPublish.RaceCheck != null)
+                    infoLines.Add("Check:  " + Trim(pendingPublish.RaceCheck.Summary, 34));
+                infoLines.Add("Boat:   " + Trim(boat, 26));
+                infoLines.Add("Upload: " + Trim(method, 26));
 
                 confirmBodyText.gameObject.SetActive(true);
                 confirmBodyText.text = string.Join("\n", infoLines.ToArray());
 
                 SetVisible(confirmYesBtn, true);
                 SetText(confirmYesBtn, busy ? "Submitting..." : (canDirect ? "Confirm & Upload" : "Save & Open Browser"), busy ? SubInk : AccentInk);
-                SetVisible(confirmCancelBtn, true);
+
+                SetVisible(prevButton, false);
+                SetVisible(nextButton, false);
+                pageText.text = "";
+            }
+            else if (currentPage == PageKind.CreateRace)
+            {
+                titleText.text = "Create Simple Race";
+                subtitleText.text = "World: " + plugin.CurrentWorldFriendlyName();
+
+                chartQuadGo.SetActive(true);
+                chartLegendText.gameObject.SetActive(true);
+                chartLegendText.text = "Green: start · Gold: checkpoint · Red: finish";
+                SetVisible(detailSpoilersBtn, true);
+                SetText(detailSpoilersBtn, showSpoilers ? "Show Spoilers: On" : "Show Spoilers: Off", showSpoilers ? AccentInk : Ink);
+
+                SetVisible(raceNameBtn, true);
+                string rDisplay = string.IsNullOrEmpty(draftRaceName) ? "(click to type name)" : Trim(draftRaceName, 20);
+                SetText(raceNameBtn, "Name: " + rDisplay + (editingField == EditField.RaceName ? "_" : ""),
+                    editingField == EditField.RaceName ? AccentInk : Ink);
+
+                SetVisible(raceOrderBtn, true);
+                SetText(raceOrderBtn, draftRaceOrdered ? "Order: Fixed" : "Order: Any", Ink);
+
+                SetVisible(raceFromWaypointsBtn, true);
+
+                bool hasChoices = availableStops != null && availableStops.Count > 0;
+                SetVisible(raceStopPrevBtn, hasChoices);
+                SetVisible(raceStopNextBtn, hasChoices);
+                SetVisible(raceAddStopBtn, hasChoices);
+                SetVisible(raceRemoveStopBtn, draftRaceStops.Count > 0);
+                raceStopLabel.gameObject.SetActive(true);
+                raceStopLabel.text = hasChoices
+                    ? Trim(availableStops[Mathf.Clamp(stopPickerIndex, 0, availableStops.Count - 1)].Name, 18)
+                    : "No ports found";
+
+                raceStopsText.gameObject.SetActive(true);
+                if (draftRaceStops.Count == 0)
+                {
+                    raceStopsText.text = "Stops: pick ports above or\nclick Use Track Waypoints.";
+                }
+                else
+                {
+                    var stopLines = new List<string>();
+                    for (int i = 0; i < draftRaceStops.Count; i++)
+                    {
+                        string role = i == 0 ? " (Start)" : (i == draftRaceStops.Count - 1 ? " (Finish)" : "");
+                        stopLines.Add((i + 1) + ". " + Trim(draftRaceStops[i].Name, 18) + role);
+                    }
+                    raceStopsText.text = Wrap(string.Join(" -> ", stopLines.ToArray()), 34, 5);
+                }
+
+                raceNoteText.gameObject.SetActive(true);
+                raceNoteText.text = "Use Chartroom for open-water marks & custom rules.";
+
+                bool canDirect = plugin.SiteClient.IsSignedIn;
+                SetVisible(racePublishBtn, true);
+                SetText(racePublishBtn, busy ? "Publishing..." : (canDirect ? "Publish Race" : "Save & Open Browser"), busy ? SubInk : AccentInk);
 
                 SetVisible(prevButton, false);
                 SetVisible(nextButton, false);
@@ -973,6 +1370,7 @@ namespace VoyageRecorder
             SetVisible(homeWorldsBtn, false);
             SetVisible(homeActiveRaceBtn, false);
             SetVisible(homePublishVoyageBtn, false);
+            SetVisible(homeCreateRaceBtn, false);
             SetVisible(homeWebsiteBtn, false);
             if (homeInfoText != null) homeInfoText.gameObject.SetActive(false);
 
@@ -999,10 +1397,27 @@ namespace VoyageRecorder
             if (fullDescBodyText != null) fullDescBodyText.gameObject.SetActive(false);
 
             if (confirmBodyText != null) confirmBodyText.gameObject.SetActive(false);
+            if (confirmFromLabel != null) confirmFromLabel.gameObject.SetActive(false);
+            if (confirmToLabel != null) confirmToLabel.gameObject.SetActive(false);
             SetVisible(confirmVoyageNameBtn, false);
             SetVisible(confirmWorldNameBtn, false);
+            SetVisible(confirmFromPrevBtn, false);
+            SetVisible(confirmFromNextBtn, false);
+            SetVisible(confirmToPrevBtn, false);
+            SetVisible(confirmToNextBtn, false);
             SetVisible(confirmYesBtn, false);
-            SetVisible(confirmCancelBtn, false);
+
+            SetVisible(raceNameBtn, false);
+            SetVisible(raceOrderBtn, false);
+            SetVisible(raceStopPrevBtn, false);
+            SetVisible(raceStopNextBtn, false);
+            SetVisible(raceAddStopBtn, false);
+            SetVisible(raceRemoveStopBtn, false);
+            SetVisible(raceFromWaypointsBtn, false);
+            SetVisible(racePublishBtn, false);
+            if (raceStopLabel != null) raceStopLabel.gameObject.SetActive(false);
+            if (raceStopsText != null) raceStopsText.gameObject.SetActive(false);
+            if (raceNoteText != null) raceNoteText.gameObject.SetActive(false);
 
             if (accountBodyText != null) accountBodyText.gameObject.SetActive(false);
             SetVisible(accountActionBtn, false);
@@ -1094,9 +1509,9 @@ namespace VoyageRecorder
             closeButton = Button("Close", 2.18f, -1.72f, .62f, .18f, Close);
 
             // Home page
-            homeRacesBtn = Button("Races & Leaderboards", 0f, .92f, 2.95f, .27f, () => { currentPage = PageKind.Races; listPageIndex = 0; statusMessage = ""; Refresh(); });
-            homeWorldsBtn = Button("Worlds & Voyages", 0f, .54f, 2.95f, .27f, () => { currentPage = PageKind.Worlds; listPageIndex = 0; statusMessage = ""; Refresh(); });
-            homeActiveRaceBtn = Button("Active Race", 0f, .16f, 2.95f, .25f, () =>
+            homeRacesBtn = Button("Races & Leaderboards", 0f, .96f, 2.95f, .24f, () => { currentPage = PageKind.Races; listPageIndex = 0; statusMessage = ""; Refresh(); });
+            homeWorldsBtn = Button("Worlds & Voyages", 0f, .62f, 2.95f, .24f, () => { currentPage = PageKind.Worlds; listPageIndex = 0; statusMessage = ""; Refresh(); });
+            homeActiveRaceBtn = Button("Active Race", 0f, .28f, 2.95f, .23f, () =>
             {
                 if (plugin.ActiveRace.Course != null)
                 {
@@ -1104,16 +1519,18 @@ namespace VoyageRecorder
                     pinnedPage = PageKind.CourseDetail;
                     currentPage = PageKind.CourseDetail;
                     UploadAndPinChart(ChartPreview.RenderCourse(selectedBoard, ChartTexW, ChartTexH,
-                        plugin.CurrentPlayerGlobe()?.z, plugin.CurrentPlayerGlobe()?.x));
+                        plugin.CurrentPlayerGlobe()?.z, plugin.CurrentPlayerGlobe()?.x,
+                        worldIslands: IslandsForWorld(selectedBoard.World)));
                     Refresh();
                 }
             });
-            homePublishVoyageBtn = Button("Publish Current Voyage", 0f, -.22f, 2.95f, .27f, PreparePublishVoyage);
-            homeWebsiteBtn = Button("Open Chartroom Voyages Website", 0f, -.60f, 2.95f, .25f, () =>
+            homePublishVoyageBtn = Button("Publish Current Voyage", 0f, -.06f, 2.95f, .24f, PreparePublishVoyage);
+            homeCreateRaceBtn = Button("Create Simple Race", 0f, -.40f, 2.95f, .24f, OpenCreateRace);
+            homeWebsiteBtn = Button("Open Chartroom Voyages Website", 0f, -.74f, 2.95f, .23f, () =>
             {
                 try { Application.OpenURL(VoyageExport.SiteBaseUrl); } catch { }
             });
-            homeInfoText = BodyLabel("", 0f, -1.04f, .0108f, Ink);
+            homeInfoText = BodyLabel("", 0f, -1.12f, .0104f, Ink);
 
             // Paginated list rows (7 per page for both Races and Worlds) with left / middle / right columns
             for (int i = 0; i < WorldsPerPage; i++)
@@ -1186,14 +1603,32 @@ namespace VoyageRecorder
             // Full course description page
             fullDescBodyText = BodyLabel("", 0f, .10f, .0102f, Ink);
 
-            // Confirm publish page (editable Voyage Name + optional World Name, left-aligned details)
-            confirmVoyageNameBtn = Button("Voyage Name: My Voyage", 0f, .92f, 3.80f, .23f, () => { if (!busy) { editingField = EditField.VoyageName; Refresh(); } });
-            confirmWorldNameBtn = Button("World Name: ", 0f, .60f, 3.80f, .23f, () => { if (!busy) { editingField = EditField.WorldName; Refresh(); } });
-            confirmBodyText = BodyLabel("", -1.85f, -.08f, .0110f, Ink);
+            // Confirm publish page (left chart preview + right controls & track range steppers)
+            confirmVoyageNameBtn = Button("Voyage Name: My Voyage", 1.28f, 1.00f, 2.40f, .20f, () => { if (!busy) { editingField = EditField.VoyageName; Refresh(); } });
+            confirmWorldNameBtn = Button("World Name: ", 1.28f, .76f, 2.40f, .20f, () => { if (!busy) { editingField = EditField.WorldName; Refresh(); } });
+            confirmFromPrevBtn = Button("<", .16f, .48f, .24f, .18f, () => StepPendingRange(isFrom: true, -1));
+            confirmFromLabel = BodyLabel("", 1.28f, .48f, .0092f, Ink);
+            confirmFromNextBtn = Button(">", 2.40f, .48f, .24f, .18f, () => StepPendingRange(isFrom: true, 1));
+            confirmToPrevBtn = Button("<", .16f, .24f, .24f, .18f, () => StepPendingRange(isFrom: false, -1));
+            confirmToLabel = BodyLabel("", 1.28f, .24f, .0092f, Ink);
+            confirmToNextBtn = Button(">", 2.40f, .24f, .24f, .18f, () => StepPendingRange(isFrom: false, 1));
+            confirmBodyText = BodyLabel("", .12f, -.32f, .0092f, Ink);
             confirmBodyText.anchor = TextAnchor.MiddleLeft;
             confirmBodyText.alignment = TextAlignment.Left;
-            confirmYesBtn = Button("Confirm & Upload", -.95f, -.88f, 1.75f, .27f, ExecuteConfirmedPublish);
-            confirmCancelBtn = Button("Cancel", .95f, -.88f, 1.40f, .27f, Back);
+            confirmYesBtn = Button("Confirm & Upload", 1.28f, -1.14f, 1.85f, .24f, ExecuteConfirmedPublish);
+
+            // Simple port-to-port race creation page (left chart preview + right controls)
+            raceNameBtn = Button("Name: ", 1.28f, 1.00f, 2.40f, .20f, () => { if (!busy) { editingField = EditField.RaceName; Refresh(); } });
+            raceOrderBtn = Button("Order: Fixed", .66f, .74f, 1.15f, .19f, () => { if (!busy) { draftRaceOrdered = !draftRaceOrdered; UpdateDraftCoursePreview(); Refresh(); } });
+            raceFromWaypointsBtn = Button("Use Track Waypoints", 1.90f, .74f, 1.22f, .19f, LoadWaypointsIntoRace);
+            raceStopPrevBtn = Button("<", .16f, .46f, .24f, .19f, () => StepStopPicker(-1));
+            raceStopLabel = BodyLabel("", 1.28f, .46f, .0096f, Ink);
+            raceStopNextBtn = Button(">", 2.40f, .46f, .24f, .19f, () => StepStopPicker(1));
+            raceAddStopBtn = Button("Add Stop", .68f, .20f, 1.15f, .19f, AddPickedStop);
+            raceRemoveStopBtn = Button("Remove Last", 1.90f, .20f, 1.15f, .19f, RemoveLastStop);
+            raceStopsText = BodyLabel("", 1.28f, -.32f, .0092f, Ink);
+            raceNoteText = BodyLabel("", 1.28f, -.82f, .0084f, SubInk);
+            racePublishBtn = Button("Publish Race", 1.28f, -1.14f, 1.85f, .24f, PublishSimpleRace);
 
             // Account page
             accountBodyText = BodyLabel("", 0f, .45f, .0112f, Ink);

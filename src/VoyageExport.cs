@@ -60,6 +60,7 @@ namespace VoyageRecorder
             public List<object> Plugins;
             public readonly List<ParsedPoint> Points = new List<ParsedPoint>();
             public readonly List<ParsedVisit> Visits = new List<ParsedVisit>();
+            public readonly HashSet<int> VisitedIslands = new HashSet<int>();
         }
 
         internal sealed class ExportResult
@@ -73,6 +74,28 @@ namespace VoyageRecorder
             public double DistanceNm;
             public string Boat;
             public bool HasRaceMarkers;
+        }
+
+        internal sealed class TrackAnchor
+        {
+            public int PointIndex;
+            public double T;
+            public string Label;
+        }
+
+        internal sealed class RaceCheckResult
+        {
+            public bool Valid;
+            public string Summary;
+        }
+
+        internal sealed class CourseStopInput
+        {
+            public string IslandId;
+            public string Name;
+            public double Lat;
+            public double Lon;
+            public bool Secret;
         }
 
         /// <summary>
@@ -117,6 +140,7 @@ namespace VoyageRecorder
                     {
                         result.Points.Clear();
                         result.Visits.Clear();
+                        result.VisitedIslands.Clear();
                     }
                     if (!string.IsNullOrEmpty(game))
                     {
@@ -168,14 +192,23 @@ namespace VoyageRecorder
                     double? hour = obj.Num("hour");
                     string port = obj.Str("port");
                     if (!day.HasValue || !hour.HasValue || string.IsNullOrEmpty(port)) continue;
+                    int islandNum = obj.Int("island") ?? -1;
+                    if (islandNum >= 0) result.VisitedIslands.Add(islandNum);
                     result.Visits.Add(new ParsedVisit
                     {
                         Kind = type == "depart" ? "depart" : "arrive",
                         Port = port,
-                        Island = obj.Int("island") ?? -1,
+                        Island = islandNum,
                         T = day.Value * 24.0 + hour.Value,
                         Utc = obj.Num("utc")
                     });
+                    continue;
+                }
+
+                if (type == "landfall")
+                {
+                    int? islandNum = obj.Int("island");
+                    if (islandNum.HasValue && islandNum.Value >= 0) result.VisitedIslands.Add(islandNum.Value);
                 }
             }
 
@@ -218,6 +251,8 @@ namespace VoyageRecorder
             merged.Visits.AddRange(primary.Visits);
             merged.Visits.AddRange(sidecar.Visits);
             merged.Visits.Sort((a, b) => a.T.CompareTo(b.T));
+            foreach (int isl in primary.VisitedIslands) merged.VisitedIslands.Add(isl);
+            foreach (int isl in sidecar.VisitedIslands) merged.VisitedIslands.Add(isl);
             return merged;
         }
 
@@ -233,7 +268,9 @@ namespace VoyageRecorder
             string name = "",
             string note = "",
             bool includeMarks = false,
-            DateTime? exportedUtc = null)
+            DateTime? exportedUtc = null,
+            int? fromIndex = null,
+            int? toIndex = null)
         {
             if (log == null || log.Points.Count < 2)
                 throw new InvalidOperationException("Need at least two recorded positions to export a voyage.");
@@ -242,7 +279,20 @@ namespace VoyageRecorder
             int to = log.Points.Count - 1;
             bool hasRaceMarkers = false;
 
-            if (raceStretchOnly)
+            if (fromIndex.HasValue || toIndex.HasValue)
+            {
+                from = Math.Max(0, Math.Min(log.Points.Count - 1, fromIndex ?? 0));
+                to = Math.Max(from, Math.Min(log.Points.Count - 1, toIndex ?? (log.Points.Count - 1)));
+                for (int i = from; i <= to; i++)
+                {
+                    if (log.Points[i].Event == "race-start" || log.Points[i].Event == "race-finish")
+                    {
+                        hasRaceMarkers = true;
+                        break;
+                    }
+                }
+            }
+            else if (raceStretchOnly)
             {
                 int lastStart = -1;
                 for (int i = log.Points.Count - 1; i >= 0; i--)
@@ -430,6 +480,26 @@ namespace VoyageRecorder
         /// Formats a <c>feature-world</c> GitHub Issue body matching <c>submit.mjs</c>'s <c>worldFromXml</c> so an
         /// unpublished Scrambled Seas world gets the player's chosen name before its voyage is published.
         /// </summary>
+        public static Dictionary<string, object> WorldToDictionary(WorldInfo world)
+        {
+            if (world == null || !world.Scrambled)
+                return new Dictionary<string, object> { ["kind"] = "vanilla" };
+            return new Dictionary<string, object>
+            {
+                ["kind"] = "scrambled",
+                ["seed"] = world.Seed,
+                ["islandSpread"] = world.IslandSpread,
+                ["minArchipelagoSeparation"] = world.MinArchipelagoSeparation,
+                ["minIslandSeparation"] = world.MinIslandSeparation,
+                ["lonMin"] = world.LonMin,
+                ["lonMax"] = world.LonMax,
+                ["latMin"] = world.LatMin,
+                ["latMax"] = world.LatMax,
+                ["borderExpander"] = world.BorderExpander,
+                ["scrambler"] = world.Scrambler
+            };
+        }
+
         public static string FeatureWorldIssueBody(string worldName, Dictionary<string, object> world, string description = "")
         {
             if (world == null || world.Str("kind") != "scrambled") return null;
@@ -452,6 +522,379 @@ namespace VoyageRecorder
 
         public static string ShareVoyageFormUrl() =>
             "https://github.com/" + RepoOwner + "/" + RepoName + "/issues/new?template=share-voyage.yml";
+
+        public static string CreateCourseIssueBody(string courseJson) =>
+            "### Race\n\n```json\n" + courseJson + "\n```\n";
+
+        public static string CreateCourseFormUrl() =>
+            "https://github.com/" + RepoOwner + "/" + RepoName + "/issues/new?template=create-course.yml";
+
+        /// <summary>
+        /// Builds selectable boundary anchors (start, port visits, race markers, day changes, and latest position)
+        /// so players can choose a specific stretch of their voyage in-game.
+        /// </summary>
+        public static List<TrackAnchor> BuildTrackAnchors(ParsedLog log)
+        {
+            var anchors = new List<TrackAnchor>();
+            if (log == null || log.Points.Count == 0) return anchors;
+
+            var byIndex = new Dictionary<int, TrackAnchor>();
+            void AddOrPrefer(int idx, string label, bool overwrite)
+            {
+                if (idx < 0 || idx >= log.Points.Count) return;
+                if (!byIndex.TryGetValue(idx, out var existing) || overwrite)
+                {
+                    byIndex[idx] = new TrackAnchor { PointIndex = idx, T = log.Points[idx].T, Label = label };
+                }
+            }
+
+            string DayPrefix(double t) => "D" + ((int)Math.Floor(t / 24.0)).ToString(CultureInfo.InvariantCulture);
+
+            AddOrPrefer(0, DayPrefix(log.Points[0].T) + " · Start", overwrite: false);
+
+            int lastDay = (int)Math.Floor(log.Points[0].T / 24.0);
+            int markNum = 0;
+            for (int i = 1; i < log.Points.Count - 1; i++)
+            {
+                ParsedPoint p = log.Points[i];
+                int day = (int)Math.Floor(p.T / 24.0);
+                if (p.Event == "race-start") AddOrPrefer(i, DayPrefix(p.T) + " · Race start", overwrite: true);
+                else if (p.Event == "race-finish") AddOrPrefer(i, DayPrefix(p.T) + " · Race finish", overwrite: true);
+                else if (p.Event == "mark") { markNum++; AddOrPrefer(i, DayPrefix(p.T) + " · Mark #" + markNum, overwrite: true); }
+                else if (day != lastDay) AddOrPrefer(i, DayPrefix(p.T) + " · Day " + day, overwrite: false);
+                lastDay = day;
+            }
+
+            foreach (ParsedVisit v in log.Visits)
+            {
+                int nearest = NearestPointIndex(log.Points, v.T);
+                if (nearest < 0) continue;
+                string verb = v.Kind == "depart" ? "Left " : "At ";
+                AddOrPrefer(nearest, DayPrefix(v.T) + " · " + verb + v.Port, overwrite: true);
+            }
+
+            int lastIdx = log.Points.Count - 1;
+            AddOrPrefer(lastIdx, DayPrefix(log.Points[lastIdx].T) + " · Latest", overwrite: false);
+
+            // If a short same-day recording has no intermediate ports/marks, expose points so From/To can still step.
+            if (byIndex.Count <= 2 && log.Points.Count > 2)
+            {
+                int step = Math.Max(1, log.Points.Count / 10);
+                for (int i = step; i < log.Points.Count - 1; i += step)
+                    AddOrPrefer(i, DayPrefix(log.Points[i].T) + " · Point " + (i + 1), overwrite: false);
+            }
+
+            anchors.AddRange(byIndex.Values);
+            anchors.Sort((a, b) => a.PointIndex.CompareTo(b.PointIndex));
+            return anchors;
+        }
+
+        /// <summary>
+        /// Picks the best default stretch for a race submission: explicit <c>race-start</c>/<c>race-finish</c>
+        /// markers first, otherwise the latest stretch matching the course's start and finish places, or full log.
+        /// </summary>
+        public static bool FindRaceRange(ParsedLog log, ChartroomCatalog.CourseBoard course, out int fromIndex, out int toIndex)
+        {
+            fromIndex = 0;
+            toIndex = log != null && log.Points.Count > 0 ? log.Points.Count - 1 : 0;
+            if (log == null || log.Points.Count < 2) return false;
+
+            int lastStart = -1;
+            for (int i = log.Points.Count - 1; i >= 0; i--)
+            {
+                if (log.Points[i].Event == "race-start") { lastStart = i; break; }
+            }
+            if (lastStart >= 0)
+            {
+                int finish = -1;
+                for (int i = lastStart + 1; i < log.Points.Count; i++)
+                {
+                    if (log.Points[i].Event == "race-finish") finish = i;
+                }
+                fromIndex = lastStart;
+                toIndex = finish > lastStart ? finish : log.Points.Count - 1;
+                return true;
+            }
+
+            if (course == null) return false;
+            var startPlace = course.AnyStart ? null : course.Start;
+            var finishPlace = course.FinishAtLastCheckpoint && course.Checkpoints.Count > 0
+                ? course.Checkpoints[course.Checkpoints.Count - 1]
+                : course.Finish;
+
+            int bestFinish = -1;
+            if (finishPlace != null)
+            {
+                for (int i = log.Points.Count - 1; i >= 1; i--)
+                {
+                    if (PointAtPlace(log.Points[i], finishPlace, log.Visits)) { bestFinish = i; break; }
+                }
+            }
+            if (bestFinish > 0 && startPlace != null)
+            {
+                for (int i = bestFinish - 1; i >= 0; i--)
+                {
+                    if (PointAtPlace(log.Points[i], startPlace, log.Visits))
+                    {
+                        fromIndex = i;
+                        toIndex = bestFinish;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Checks whether the selected track stretch visits the course's start, checkpoints, and finish.
+        /// </summary>
+        public static RaceCheckResult ValidateRaceRun(ParsedLog log, ChartroomCatalog.CourseBoard course, int fromIndex, int toIndex)
+        {
+            if (log == null || course == null || log.Points.Count < 2 || fromIndex < 0 || toIndex <= fromIndex || toIndex >= log.Points.Count)
+                return new RaceCheckResult { Valid = false, Summary = "Need at least two positions in the selected stretch." };
+
+            int cursor = fromIndex;
+            if (!course.AnyStart && course.Start != null)
+            {
+                int hit = FindPlaceHit(log, course.Start, fromIndex, toIndex);
+                if (hit < 0)
+                    return new RaceCheckResult { Valid = false, Summary = "Stretch does not reach start (" + course.Start.Name + ")." };
+                cursor = hit;
+            }
+
+            int totalCp = course.Checkpoints.Count;
+            if (course.Ordered)
+            {
+                for (int c = 0; c < totalCp; c++)
+                {
+                    var cp = course.Checkpoints[c];
+                    int hit = FindPlaceHit(log, cp, cursor, toIndex);
+                    if (hit < 0)
+                        return new RaceCheckResult { Valid = false, Summary = "Missing checkpoint " + (c + 1) + "/" + totalCp + ": " + cp.Name };
+                    cursor = hit;
+                }
+            }
+            else
+            {
+                int latestCp = cursor;
+                for (int c = 0; c < totalCp; c++)
+                {
+                    var cp = course.Checkpoints[c];
+                    int hit = FindPlaceHit(log, cp, cursor, toIndex);
+                    if (hit < 0)
+                        return new RaceCheckResult { Valid = false, Summary = "Missing checkpoint: " + cp.Name };
+                    if (hit > latestCp) latestCp = hit;
+                }
+                cursor = latestCp;
+            }
+
+            if (!course.FinishAtLastCheckpoint && course.Finish != null)
+            {
+                int hit = FindPlaceHit(log, course.Finish, cursor, toIndex);
+                if (hit < 0)
+                    return new RaceCheckResult { Valid = false, Summary = "Stretch does not reach finish (" + course.Finish.Name + ")." };
+            }
+
+            return new RaceCheckResult
+            {
+                Valid = true,
+                Summary = totalCp > 0
+                    ? ("Valid run (" + totalCp + "/" + totalCp + " checkpoints reached)")
+                    : "Valid run (start and finish reached)"
+            };
+        }
+
+        /// <summary>
+        /// Extracts an ordered list of race stops from the log's port visits and manual marks, skipping
+        /// consecutive duplicate ports so players can turn a sailed route into a race in-game.
+        /// </summary>
+        public static List<CourseStopInput> ExtractWaypointsFromLog(ParsedLog log)
+        {
+            var stops = new List<CourseStopInput>();
+            if (log == null || log.Points.Count == 0) return stops;
+
+            bool isVanilla = string.Equals(WorldKey(log.World), "vanilla", StringComparison.OrdinalIgnoreCase);
+            var events = new List<Tuple<double, CourseStopInput>>();
+
+            foreach (var v in log.Visits)
+            {
+                if (v.Kind != "arrive") continue;
+                ChartroomCatalog.IslandSpec vanillaSpec = null;
+                if (isVanilla && v.Island >= 0)
+                {
+                    foreach (var isl in ChartroomCatalog.VanillaIslands)
+                        if (isl.Number.HasValue && isl.Number.Value == v.Island) { vanillaSpec = isl; break; }
+                }
+                int idx = NearestPointIndex(log.Points, v.T);
+                double lat = vanillaSpec != null ? vanillaSpec.Lat : (idx >= 0 ? log.Points[idx].Lat : 0);
+                double lon = vanillaSpec != null ? vanillaSpec.Lon : (idx >= 0 ? log.Points[idx].Lon : 0);
+                events.Add(Tuple.Create(v.T, new CourseStopInput
+                {
+                    IslandId = vanillaSpec?.Id,
+                    Name = vanillaSpec != null ? vanillaSpec.Name : v.Port,
+                    Lat = lat,
+                    Lon = lon,
+                    Secret = vanillaSpec != null && vanillaSpec.Secret
+                }));
+            }
+
+            int markNum = 0;
+            foreach (var p in log.Points)
+            {
+                if (p.Event != "mark" && p.Event != "race-start" && p.Event != "race-checkpoint" && p.Event != "race-finish") continue;
+                markNum++;
+                events.Add(Tuple.Create(p.T, new CourseStopInput
+                {
+                    Name = "Waypoint " + markNum,
+                    Lat = p.Lat,
+                    Lon = p.Lon,
+                    Secret = false
+                }));
+            }
+
+            events.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+            foreach (var pair in events)
+            {
+                var stop = pair.Item2;
+                if (stops.Count > 0 && string.Equals(stops[stops.Count - 1].Name, stop.Name, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                stops.Add(stop);
+                if (stops.Count >= 12) break;
+            }
+            return stops;
+        }
+
+        /// <summary>
+        /// Builds a Chartroom Voyages <c>create-course</c> JSON definition for a simple port-to-port race.
+        /// Vanilla worlds reference islands by id; Scrambled Seas worlds use 3 nm marks at each island's coordinates.
+        /// </summary>
+        public static string BuildSimpleCourseJson(
+            string courseName,
+            string worldKey,
+            string author,
+            IList<CourseStopInput> stops,
+            bool ordered,
+            string description,
+            out string courseId)
+        {
+            string cleanName = TrimMax(courseName, 80);
+            if (string.IsNullOrEmpty(cleanName)) throw new InvalidOperationException("Enter a race name first.");
+            if (stops == null || stops.Count < 2) throw new InvalidOperationException("Add at least a start and finish port.");
+            if (string.IsNullOrEmpty(worldKey)) throw new InvalidOperationException("Could not determine the current world.");
+
+            courseId = SlugifyCourseId(cleanName);
+            bool vanilla = string.Equals(worldKey, "vanilla", StringComparison.OrdinalIgnoreCase);
+
+            Dictionary<string, object> MakeTarget(CourseStopInput stop)
+            {
+                if (vanilla && !string.IsNullOrEmpty(stop.IslandId))
+                    return new Dictionary<string, object> { ["island"] = stop.IslandId };
+                return new Dictionary<string, object>
+                {
+                    ["name"] = TrimMax(string.IsNullOrEmpty(stop.Name) ? "Mark" : stop.Name, 60),
+                    ["lat"] = Round(stop.Lat, 4),
+                    ["lon"] = Round(stop.Lon, 4),
+                    ["radiusNm"] = 3.0
+                };
+            }
+
+            var checkpoints = new List<object>();
+            bool spoiler = false;
+            for (int i = 0; i < stops.Count; i++)
+            {
+                if (stops[i].Secret) spoiler = true;
+                if (i >= 1) checkpoints.Add(MakeTarget(stops[i]));
+            }
+
+            var course = new Dictionary<string, object>
+            {
+                ["id"] = courseId,
+                ["version"] = 1,
+                ["name"] = cleanName,
+                ["author"] = TrimMax(author ?? "", 60),
+                ["description"] = TrimMax(description ?? "", 1000),
+                ["world"] = worldKey,
+                ["start"] = MakeTarget(stops[0]),
+                ["checkpoints"] = checkpoints,
+                ["order"] = ordered ? "fixed" : "any",
+                ["finish"] = new Dictionary<string, object> { ["lastCheckpoint"] = true },
+                ["spoiler"] = spoiler,
+                ["rules"] = new Dictionary<string, object>
+                {
+                    ["sortBy"] = "game",
+                    ["mods"] = new Dictionary<string, object> { ["mode"] = "any", ["plugins"] = new List<object>() },
+                    ["boats"] = null,
+                    ["oneBoat"] = false,
+                    ["maxHull"] = null,
+                    ["honour"] = ""
+                }
+            };
+            return SimpleJson.Stringify(course);
+        }
+
+        private static string SlugifyCourseId(string name)
+        {
+            var sb = new StringBuilder(name.Length);
+            bool prevDash = true;
+            foreach (char ch in name.ToLowerInvariant())
+            {
+                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+                {
+                    sb.Append(ch);
+                    prevDash = false;
+                }
+                else if (!prevDash)
+                {
+                    sb.Append('-');
+                    prevDash = true;
+                }
+                if (sb.Length >= 56) break;
+            }
+            string slug = sb.ToString().Trim('-');
+            return string.IsNullOrEmpty(slug) ? "custom-race" : slug;
+        }
+
+        private static int NearestPointIndex(List<ParsedPoint> points, double t)
+        {
+            if (points == null || points.Count == 0) return -1;
+            int best = 0;
+            double bestDiff = Math.Abs(points[0].T - t);
+            for (int i = 1; i < points.Count; i++)
+            {
+                double diff = Math.Abs(points[i].T - t);
+                if (diff < bestDiff) { bestDiff = diff; best = i; }
+            }
+            return best;
+        }
+
+        private static int FindPlaceHit(ParsedLog log, ChartroomCatalog.CoursePlace place, int fromIndex, int toIndex)
+        {
+            for (int i = fromIndex; i <= toIndex; i++)
+            {
+                if (PointAtPlace(log.Points[i], place, log.Visits)) return i;
+            }
+            return -1;
+        }
+
+        private static bool PointAtPlace(ParsedPoint point, ChartroomCatalog.CoursePlace place, List<ParsedVisit> visits)
+        {
+            if (place == null) return false;
+            if (place.IsIsland && place.IslandNumber.HasValue && visits != null)
+            {
+                foreach (var v in visits)
+                {
+                    if (v.Island == place.IslandNumber.Value && Math.Abs(v.T - point.T) <= 0.35)
+                        return true;
+                }
+            }
+            double dLat = point.Lat - place.Lat;
+            double dLon = point.Lon - place.Lon;
+            double deg = Math.Sqrt(dLat * dLat + dLon * dLon);
+            double limitDeg = place.IsIsland
+                ? Math.Max(place.ReachDeg, 0.05)
+                : ((place.RadiusNm ?? 3.0) / ChartroomCatalog.NmPerDegree);
+            return deg <= limitDeg;
+        }
 
         public static string CoursePageUrl(string courseId) =>
             SiteBaseUrl + "#course/" + Uri.EscapeDataString(courseId ?? "");

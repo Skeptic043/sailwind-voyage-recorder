@@ -13,13 +13,48 @@ namespace VoyageRecorder
         private const double MinCourseSpanDeg = 0.45;
         private const double MinWorldSpanDeg = 2.4;
 
+        internal sealed class WorldIsland
+        {
+            public int IslandNumber;
+            public double Lat;
+            public double Lon;
+            public double ReachDeg;
+            public bool Secret;
+        }
+
+        private static readonly Dictionary<int, List<VanillaIslandShapes.Shape>> ShapesByIslandNumber = BuildShapeIndex();
+
+        private static Dictionary<int, List<VanillaIslandShapes.Shape>> BuildShapeIndex()
+        {
+            var map = new Dictionary<int, List<VanillaIslandShapes.Shape>>();
+            foreach (var shape in VanillaIslandShapes.All)
+            {
+                int bestNum = -1;
+                double bestDist = 0.01;
+                foreach (var isl in ChartroomCatalog.VanillaIslands)
+                {
+                    if (!isl.Number.HasValue) continue;
+                    double d = Math.Abs(isl.Lat - shape.Lat) + Math.Abs(isl.Lon - shape.Lon);
+                    if (d < bestDist) { bestDist = d; bestNum = isl.Number.Value; }
+                }
+                // Fire Fish Lagoon root shapes share the lagoon center (28.1501, 3.0152); attach them to Fire Fish Town (26).
+                if (bestNum < 0 && Math.Abs(shape.Lat - 28.1501) + Math.Abs(shape.Lon - 3.0152) < 0.01)
+                    bestNum = 26;
+                if (bestNum < 0) continue;
+                if (!map.TryGetValue(bestNum, out var list)) map[bestNum] = list = new List<VanillaIslandShapes.Shape>();
+                list.Add(shape);
+            }
+            return map;
+        }
+
         public static byte[] RenderCourse(
             ChartroomCatalog.CourseBoard board,
             int width,
             int height,
             double? playerLat = null,
             double? playerLon = null,
-            bool showSpoilers = false)
+            bool showSpoilers = false,
+            IList<WorldIsland> worldIslands = null)
         {
             var pixels = new byte[width * height * 4];
             FillSeaGradient(pixels, width, height);
@@ -65,9 +100,7 @@ namespace VoyageRecorder
             int ToY(double lat) => padPx + (int)Math.Round((lat - minLat) / latSpan * innerH);
 
             DrawGrid(pixels, width, height, padPx, minLat, maxLat, minLon, maxLon, ToX, ToY);
-
-            if (string.Equals(board.World, "vanilla", StringComparison.OrdinalIgnoreCase))
-                DrawVanillaIslands(pixels, width, height, minLat, maxLat, minLon, maxLon, latSpan, innerH, ToX, ToY, showSpoilers);
+            DrawBaseIslands(pixels, width, height, board.World, minLat, maxLat, minLon, maxLon, latSpan, innerH, ToX, ToY, showSpoilers, worldIslands);
 
             if (heatmap != null && activeCells.Count > 0)
                 DrawSmoothHeatmap(pixels, width, height, padPx, heatmap.CellDegrees, activeCells, minLat, minLon, latSpan, lonSpan, innerW, innerH);
@@ -119,7 +152,196 @@ namespace VoyageRecorder
             return pixels;
         }
 
-        public static byte[] RenderWorld(ChartroomCatalog.WorldDetail world, int width, int height, bool showSpoilers = false)
+        public static byte[] RenderTrackSelection(
+            VoyageExport.ParsedLog log,
+            int fromIndex,
+            int toIndex,
+            int width,
+            int height,
+            bool showSpoilers = false,
+            IList<WorldIsland> worldIslands = null)
+        {
+            var pixels = new byte[width * height * 4];
+            FillSeaGradient(pixels, width, height);
+            DrawBorder(pixels, width, height, 2, 46, 74, 88, 255);
+            if (log == null || log.Points.Count < 2) return pixels;
+
+            int from = Math.Max(0, Math.Min(log.Points.Count - 1, fromIndex));
+            int to = Math.Max(from, Math.Min(log.Points.Count - 1, toIndex));
+
+            double minLat = double.MaxValue, maxLat = double.MinValue;
+            double minLon = double.MaxValue, maxLon = double.MinValue;
+            foreach (var p in log.Points)
+            {
+                if (p.Lat < minLat) minLat = p.Lat;
+                if (p.Lat > maxLat) maxLat = p.Lat;
+                if (p.Lon < minLon) minLon = p.Lon;
+                if (p.Lon > maxLon) maxLon = p.Lon;
+            }
+
+            FitBounds(ref minLat, ref maxLat, ref minLon, ref maxLon, 0.08, 0.22, width / (double)height);
+            int padPx = 10, innerW = width - padPx * 2, innerH = height - padPx * 2;
+            double lonSpan = maxLon - minLon, latSpan = maxLat - minLat;
+            int ToX(double lon) => padPx + (int)Math.Round((lon - minLon) / lonSpan * innerW);
+            int ToY(double lat) => padPx + (int)Math.Round((lat - minLat) / latSpan * innerH);
+
+            DrawGrid(pixels, width, height, padPx, minLat, maxLat, minLon, maxLon, ToX, ToY);
+
+            string worldKey = VoyageExport.WorldKey(log.World);
+            DrawBaseIslands(pixels, width, height, worldKey, minLat, maxLat, minLon, maxLon, latSpan, innerH, ToX, ToY, showSpoilers, worldIslands);
+
+            // Full track in muted slate-blue so the selected stretch stands out clearly.
+            for (int i = 1; i < log.Points.Count; i++)
+            {
+                var a = log.Points[i - 1];
+                var b = log.Points[i];
+                if (Math.Abs(b.Lat - a.Lat) > 5.0 || Math.Abs(b.Lon - a.Lon) > 5.0) continue;
+                DrawThickLine(pixels, width, height, ToX(a.Lon), ToY(a.Lat), ToX(b.Lon), ToY(b.Lat), 1, 104, 150, 174, b.NewSession ? (byte)85 : (byte)150);
+            }
+
+            // Selected stretch in bright amber-gold, with subtle markers on intermediate points.
+            for (int i = from + 1; i <= to; i++)
+            {
+                var a = log.Points[i - 1];
+                var b = log.Points[i];
+                if (Math.Abs(b.Lat - a.Lat) > 5.0 || Math.Abs(b.Lon - a.Lon) > 5.0) continue;
+                if (b.NewSession)
+                    DrawThickLine(pixels, width, height, ToX(a.Lon), ToY(a.Lat), ToX(b.Lon), ToY(b.Lat), 1, 168, 212, 236, 175);
+                else
+                    DrawThickLine(pixels, width, height, ToX(a.Lon), ToY(a.Lat), ToX(b.Lon), ToY(b.Lat), 2, 246, 198, 84, 255);
+            }
+            for (int i = from + 1; i < to; i++)
+            {
+                var pt = log.Points[i];
+                if (pt.Event == "mark" || to - from <= 20)
+                    FillCircle(pixels, width, height, ToX(pt.Lon), ToY(pt.Lat), 2, 246, 198, 84, 240);
+            }
+
+            var startPt = log.Points[from];
+            FillCircle(pixels, width, height, ToX(startPt.Lon), ToY(startPt.Lat), 6, 76, 204, 108, 255);
+            DrawCircle(pixels, width, height, ToX(startPt.Lon), ToY(startPt.Lat), 6, 14, 34, 22, 255);
+
+            var endPt = log.Points[to];
+            FillCircle(pixels, width, height, ToX(endPt.Lon), ToY(endPt.Lat), 6, 230, 74, 62, 255);
+            DrawCircle(pixels, width, height, ToX(endPt.Lon), ToY(endPt.Lat), 6, 44, 14, 12, 255);
+
+            return pixels;
+        }
+
+        public static byte[] RenderDraftCourse(
+            IList<VoyageExport.CourseStopInput> stops,
+            string worldKey,
+            bool ordered,
+            double? playerLat,
+            double? playerLon,
+            int width,
+            int height,
+            bool showSpoilers = false,
+            IList<WorldIsland> worldIslands = null)
+        {
+            var pixels = new byte[width * height * 4];
+            FillSeaGradient(pixels, width, height);
+            DrawBorder(pixels, width, height, 2, 46, 74, 88, 255);
+
+            bool isVanilla = string.Equals(worldKey, "vanilla", StringComparison.OrdinalIgnoreCase);
+            double minLat = double.MaxValue, maxLat = double.MinValue;
+            double minLon = double.MaxValue, maxLon = double.MinValue;
+
+            if (stops != null && stops.Count > 0)
+            {
+                foreach (var s in stops)
+                {
+                    if (s.Lat < minLat) minLat = s.Lat;
+                    if (s.Lat > maxLat) maxLat = s.Lat;
+                    if (s.Lon < minLon) minLon = s.Lon;
+                    if (s.Lon > maxLon) maxLon = s.Lon;
+                }
+            }
+            else if (worldIslands != null && worldIslands.Count > 0)
+            {
+                foreach (var isl in worldIslands)
+                {
+                    if (!showSpoilers && isl.Secret) continue;
+                    if (isl.Lat < minLat) minLat = isl.Lat;
+                    if (isl.Lat > maxLat) maxLat = isl.Lat;
+                    if (isl.Lon < minLon) minLon = isl.Lon;
+                    if (isl.Lon > maxLon) maxLon = isl.Lon;
+                }
+            }
+            else if (isVanilla)
+            {
+                foreach (var isl in ChartroomCatalog.VanillaIslands)
+                {
+                    if (!showSpoilers && isl.Secret) continue;
+                    if (isl.Lat < minLat) minLat = isl.Lat;
+                    if (isl.Lat > maxLat) maxLat = isl.Lat;
+                    if (isl.Lon < minLon) minLon = isl.Lon;
+                    if (isl.Lon > maxLon) maxLon = isl.Lon;
+                }
+            }
+            else if (playerLat.HasValue && playerLon.HasValue)
+            {
+                minLat = playerLat.Value - 1.0; maxLat = playerLat.Value + 1.0;
+                minLon = playerLon.Value - 1.0; maxLon = playerLon.Value + 1.0;
+            }
+            else
+            {
+                return pixels;
+            }
+
+            if (minLat > maxLat || minLon > maxLon) return pixels;
+
+            FitBounds(ref minLat, ref maxLat, ref minLon, ref maxLon, MinCourseSpanDeg, 0.22, width / (double)height);
+            int padPx = 10, innerW = width - padPx * 2, innerH = height - padPx * 2;
+            double lonSpan = maxLon - minLon, latSpan = maxLat - minLat;
+            int ToX(double lon) => padPx + (int)Math.Round((lon - minLon) / lonSpan * innerW);
+            int ToY(double lat) => padPx + (int)Math.Round((lat - minLat) / latSpan * innerH);
+
+            DrawGrid(pixels, width, height, padPx, minLat, maxLat, minLon, maxLon, ToX, ToY);
+            DrawBaseIslands(pixels, width, height, worldKey, minLat, maxLat, minLon, maxLon, latSpan, innerH, ToX, ToY, showSpoilers, worldIslands);
+
+            if (stops != null && stops.Count > 0)
+            {
+                if (ordered && stops.Count >= 2)
+                {
+                    for (int i = 0; i < stops.Count - 1; i++)
+                        DrawThickLine(pixels, width, height, ToX(stops[i].Lon), ToY(stops[i].Lat), ToX(stops[i + 1].Lon), ToY(stops[i + 1].Lat), 2, 168, 212, 236, 210);
+                }
+                for (int i = 0; i < stops.Count; i++)
+                {
+                    int x = ToX(stops[i].Lon), y = ToY(stops[i].Lat);
+                    if (i == 0)
+                    {
+                        FillCircle(pixels, width, height, x, y, 6, 76, 204, 108, 255);
+                        DrawCircle(pixels, width, height, x, y, 6, 14, 34, 22, 255);
+                    }
+                    else if (i == stops.Count - 1)
+                    {
+                        FillCircle(pixels, width, height, x, y, 6, 230, 74, 62, 255);
+                        DrawCircle(pixels, width, height, x, y, 6, 44, 14, 12, 255);
+                    }
+                    else
+                    {
+                        FillCircle(pixels, width, height, x, y, 4, 242, 198, 78, 255);
+                        DrawCircle(pixels, width, height, x, y, 4, 20, 28, 34, 255);
+                    }
+                }
+            }
+
+            if (playerLat.HasValue && playerLon.HasValue)
+            {
+                int px = ToX(playerLon.Value), py = ToY(playerLat.Value);
+                if (px >= padPx && px <= width - padPx && py >= padPx && py <= height - padPx)
+                {
+                    FillCircle(pixels, width, height, px, py, 4, 255, 255, 255, 255);
+                    DrawCircle(pixels, width, height, px, py, 5, 16, 24, 30, 255);
+                }
+            }
+
+            return pixels;
+        }
+
+        public static byte[] RenderWorld(ChartroomCatalog.WorldDetail world, int width, int height, bool showSpoilers = false, IList<WorldIsland> worldIslands = null)
         {
             var pixels = new byte[width * height * 4];
             FillSeaGradient(pixels, width, height);
@@ -170,9 +392,7 @@ namespace VoyageRecorder
             int ToY(double lat) => padPx + (int)Math.Round((lat - minLat) / latSpan * innerH);
 
             DrawGrid(pixels, width, height, padPx, minLat, maxLat, minLon, maxLon, ToX, ToY);
-
-            if (isVanilla)
-                DrawVanillaIslands(pixels, width, height, minLat, maxLat, minLon, maxLon, latSpan, innerH, ToX, ToY, showSpoilers);
+            DrawBaseIslands(pixels, width, height, world.Key, minLat, maxLat, minLon, maxLon, latSpan, innerH, ToX, ToY, showSpoilers, worldIslands);
 
             if (heatmap != null && activeCells.Count > 0)
                 DrawSmoothHeatmap(pixels, width, height, padPx, heatmap.CellDegrees, activeCells, minLat, minLon, latSpan, lonSpan, innerW, innerH);
@@ -232,76 +452,111 @@ namespace VoyageRecorder
                 DrawLine(pixels, w, h, toX(lon), padPx, toX(lon), h - padPx, 56, 86, 102, 75);
         }
 
-        private static void DrawVanillaIslands(byte[] pixels, int w, int h, double minLat, double maxLat, double minLon, double maxLon, double latSpan, int innerH, Func<double, int> toX, Func<double, int> toY, bool showSpoilers)
+        /// <summary>
+        /// Unified island layer shared by every chart preview: draws exact coastline polygons in both vanilla
+        /// Sailwind and Scrambled Seas worlds (translated to each island's scrambled coordinates).
+        /// </summary>
+        private static void DrawBaseIslands(
+            byte[] pixels, int w, int h, string worldKey,
+            double minLat, double maxLat, double minLon, double maxLon,
+            double latSpan, int innerH, Func<double, int> toX, Func<double, int> toY,
+            bool showSpoilers, IList<WorldIsland> worldIslands)
         {
             var xs = new List<int>(32);
             var ys = new List<int>(32);
             var nodes = new List<int>(16);
 
-            foreach (var shape in VanillaIslandShapes.All)
+            if (string.Equals(worldKey, "vanilla", StringComparison.OrdinalIgnoreCase))
             {
-                if (!showSpoilers && shape.Secret) continue;
-                if (shape.Lat < minLat - 0.6 || shape.Lat > maxLat + 0.6 || shape.Lon < minLon - 0.6 || shape.Lon > maxLon + 0.6) continue;
-                int count = shape.Ring.Length / 2;
-                if (count < 3) continue;
+                foreach (var shape in VanillaIslandShapes.All)
+                {
+                    if (!showSpoilers && shape.Secret) continue;
+                    if (shape.Lat < minLat - 0.6 || shape.Lat > maxLat + 0.6 || shape.Lon < minLon - 0.6 || shape.Lon > maxLon + 0.6) continue;
+                    DrawIslandPolygon(pixels, w, h, shape.Lat, shape.Lon, shape.Ring, toX, toY, xs, ys, nodes);
+                }
+                return;
+            }
+            if (worldIslands == null || worldIslands.Count == 0) return;
+            foreach (var isl in worldIslands)
+            {
+                if (!showSpoilers && isl.Secret) continue;
+                if (isl.Lat < minLat - 0.6 || isl.Lat > maxLat + 0.6 || isl.Lon < minLon - 0.6 || isl.Lon > maxLon + 0.6) continue;
+                if (ShapesByIslandNumber.TryGetValue(isl.IslandNumber, out var shapes))
+                {
+                    foreach (var shape in shapes)
+                        DrawIslandPolygon(pixels, w, h, isl.Lat, isl.Lon, shape.Ring, toX, toY, xs, ys, nodes);
+                }
+            }
+        }
 
-                xs.Clear();
-                ys.Clear();
-                int minY = h, maxY = -1, minX = w, maxX = -1;
+        private static void DrawVanillaIslands(byte[] pixels, int w, int h, double minLat, double maxLat, double minLon, double maxLon, double latSpan, int innerH, Func<double, int> toX, Func<double, int> toY, bool showSpoilers)
+        {
+            DrawBaseIslands(pixels, w, h, "vanilla", minLat, maxLat, minLon, maxLon, latSpan, innerH, toX, toY, showSpoilers, null);
+        }
+
+        private static void DrawIslandPolygon(
+            byte[] pixels, int w, int h, double centerLat, double centerLon, float[] ring,
+            Func<double, int> toX, Func<double, int> toY, List<int> xs, List<int> ys, List<int> nodes)
+        {
+            int count = ring.Length / 2;
+            if (count < 3) return;
+
+            xs.Clear();
+            ys.Clear();
+            int minY = h, maxY = -1, minX = w, maxX = -1;
+            for (int i = 0; i < count; i++)
+            {
+                int px = toX(centerLon + ring[i * 2]);
+                int py = toY(centerLat + ring[i * 2 + 1]);
+                xs.Add(px);
+                ys.Add(py);
+                if (px < minX) minX = px;
+                if (px > maxX) maxX = px;
+                if (py < minY) minY = py;
+                if (py > maxY) maxY = py;
+            }
+
+            if (maxX < 0 || minX >= w || maxY < 0 || minY >= h) return;
+
+            // Tiny island at wide zoom: draw a crisp 2px land speck so it never disappears.
+            if (maxX - minX <= 2 && maxY - minY <= 2)
+            {
+                FillCircle(pixels, w, h, (minX + maxX) / 2, (minY + maxY) / 2, 1, 170, 176, 144, 240);
+                return;
+            }
+
+            // Scanline polygon fill.
+            int yStart = Math.Max(0, minY);
+            int yEnd = Math.Min(h - 1, maxY);
+            for (int y = yStart; y <= yEnd; y++)
+            {
+                nodes.Clear();
+                int j = count - 1;
                 for (int i = 0; i < count; i++)
                 {
-                    int px = toX(shape.Lon + shape.Ring[i * 2]);
-                    int py = toY(shape.Lat + shape.Ring[i * 2 + 1]);
-                    xs.Add(px);
-                    ys.Add(py);
-                    if (px < minX) minX = px;
-                    if (px > maxX) maxX = px;
-                    if (py < minY) minY = py;
-                    if (py > maxY) maxY = py;
-                }
-
-                if (maxX < 0 || minX >= w || maxY < 0 || minY >= h) continue;
-
-                // Tiny island at wide zoom: draw a crisp 2px land speck so it never disappears.
-                if (maxX - minX <= 2 && maxY - minY <= 2)
-                {
-                    FillCircle(pixels, w, h, (minX + maxX) / 2, (minY + maxY) / 2, 1, 170, 176, 144, 240);
-                    continue;
-                }
-
-                // Scanline polygon fill.
-                int yStart = Math.Max(0, minY);
-                int yEnd = Math.Min(h - 1, maxY);
-                for (int y = yStart; y <= yEnd; y++)
-                {
-                    nodes.Clear();
-                    int j = count - 1;
-                    for (int i = 0; i < count; i++)
+                    int yi = ys[i], yj = ys[j];
+                    if ((yi < y && yj >= y) || (yj < y && yi >= y))
                     {
-                        int yi = ys[i], yj = ys[j];
-                        if ((yi < y && yj >= y) || (yj < y && yi >= y))
-                        {
-                            int xInt = xs[i] + (int)Math.Round((y - yi) * (double)(xs[j] - xs[i]) / (yj - yi));
-                            nodes.Add(xInt);
-                        }
-                        j = i;
+                        int xInt = xs[i] + (int)Math.Round((y - yi) * (double)(xs[j] - xs[i]) / (yj - yi));
+                        nodes.Add(xInt);
                     }
-                    nodes.Sort();
-                    for (int i = 0; i + 1 < nodes.Count; i += 2)
-                    {
-                        int x0 = Math.Max(0, nodes[i]);
-                        int x1 = Math.Min(w - 1, nodes[i + 1]);
-                        for (int x = x0; x <= x1; x++)
-                            BlendPixel(pixels, w, h, x, y, 148, 154, 122, 245);
-                    }
+                    j = i;
                 }
-
-                // Crisp coastline outline.
-                for (int i = 0; i < count; i++)
+                nodes.Sort();
+                for (int i = 0; i + 1 < nodes.Count; i += 2)
                 {
-                    int next = (i + 1) % count;
-                    DrawLine(pixels, w, h, xs[i], ys[i], xs[next], ys[next], 204, 212, 180, 210);
+                    int x0 = Math.Max(0, nodes[i]);
+                    int x1 = Math.Min(w - 1, nodes[i + 1]);
+                    for (int x = x0; x <= x1; x++)
+                        BlendPixel(pixels, w, h, x, y, 148, 154, 122, 245);
                 }
+            }
+
+            // Crisp coastline outline.
+            for (int i = 0; i < count; i++)
+            {
+                int next = (i + 1) % count;
+                DrawLine(pixels, w, h, xs[i], ys[i], xs[next], ys[next], 204, 212, 180, 210);
             }
         }
 

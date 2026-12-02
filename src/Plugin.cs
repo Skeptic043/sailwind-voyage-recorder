@@ -17,7 +17,7 @@ namespace VoyageRecorder
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.4.0";
+        public const string Version = "0.4.5";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -92,7 +92,7 @@ namespace VoyageRecorder
                 new ConfigurationManagerAttributes { Order = 5 }));
             recordingArea = BindRecordingArea(Config);
             navigatorFixes = Config.Bind("Recording", "Navigator fixes", false, new ConfigDescription(
-                "Record only your Virtual Crew navigator's position readings, with how far off they could be. NOTE: this turns off your usual position readings and the Location key, race markers and notes, so the chart shows only what your navigator found. Ports and landfalls are still recorded. Needs Virtual Crew.",
+                "Record your Virtual Crew navigator's position readings, with how far off they could be, instead of automatic position readings. Manual locations, race markers, notes, ports and landfalls are still recorded. Needs Virtual Crew.",
                 null, new ConfigurationManagerAttributes { Order = 3 }));
             sleepReadings = Config.Bind("Recording", "Sleep and wake readings", true, new ConfigDescription(
                 "Take a reading when you fall asleep and when you wake up.", null, new ConfigurationManagerAttributes { Order = 2 }));
@@ -458,12 +458,6 @@ namespace VoyageRecorder
 
         private bool AllowManualPosition(Transform boat)
         {
-            // Navigator fixes keep your exact position off the chart, so nothing records it by hand either.
-            if (NavigatorReplacesPositions)
-            {
-                Notify("Off while Navigator fixes is on");
-                return false;
-            }
             if (AllowsPosition(recordingArea.Value, boat, manual: true)) return true;
             Notify("Only available ashore");
             return false;

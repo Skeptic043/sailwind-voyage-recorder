@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using System.Text;
 using BepInEx.Configuration;
+using HarmonyLib;
 using UnityEngine;
 
 namespace VoyageRecorder
@@ -91,6 +92,21 @@ namespace VoyageRecorder
 
         internal bool IsVoyageBoardOpen => boardUI != null && boardUI.IsOpen;
 
+        internal void CloseVoyageBoardFromEscape() => boardUI?.CloseFromEscape();
+
+        // Escape closes the Chartroom Voyages board without opening Sailwind's pause menu, matching native menus.
+        [HarmonyPatch(typeof(StartMenu), "LateUpdate")]
+        private static class VoyageBoardEscapePatch
+        {
+            private static bool Prefix()
+            {
+                if (instance == null || !instance.IsVoyageBoardOpen) return true;
+                if (!Input.GetKeyDown(KeyCode.Escape) && !Input.GetKeyDown(KeyCode.F10) && !Input.GetKeyDown(KeyCode.JoystickButton6)) return true;
+                instance.CloseVoyageBoardFromEscape();
+                return false;
+            }
+        }
+
         internal string CurrentWorldKey()
         {
             try
@@ -165,12 +181,10 @@ namespace VoyageRecorder
         }
 
         /// <summary>
-        /// Exports the current slot's JSONL log to a Chartroom-compatible <c>.voyage.json</c> file on disk
-        /// under the Voyage Recorder exports folder and returns its export payload and file path.
+        /// Loads and merges the current slot's JSONL log (plus hidden Navigator fixes sidecar if present).
         /// </summary>
-        internal VoyageExport.ExportResult ExportCurrentVoyage(bool raceStretchOnly, string name, out string savedPath)
+        internal VoyageExport.ParsedLog LoadCurrentLog()
         {
-            savedPath = null;
             string logPath = CurrentLogPath();
             string sidecarPath = CurrentSidecarTrackPath();
             bool hasPrimary = File.Exists(logPath);
@@ -184,8 +198,151 @@ namespace VoyageRecorder
                 var sidecar = VoyageExport.ParseJsonl(File.ReadAllText(sidecarPath, Encoding.UTF8));
                 parsed = VoyageExport.MergeSidecarLog(parsed, sidecar);
             }
+            if (parsed.Points.Count < 2)
+                throw new InvalidOperationException("Need at least two recorded positions to export a voyage.");
+            return parsed;
+        }
+
+        /// <summary>
+        /// Exports a chosen index range of the loaded log to a Chartroom-compatible <c>.voyage.json</c> file on disk.
+        /// </summary>
+        internal VoyageExport.ExportResult ExportVoyageRange(VoyageExport.ParsedLog log, int fromIndex, int toIndex, string name, bool isRace, out string savedPath)
+        {
+            var exported = VoyageExport.BuildVoyageJson(log, Version, raceStretchOnly: false, name: name ?? "", includeMarks: true, fromIndex: fromIndex, toIndex: toIndex);
+            string logPath = CurrentLogPath();
+            string exportsDir = Path.Combine(Path.GetDirectoryName(logPath) ?? ".", "exports");
+            Directory.CreateDirectory(exportsDir);
+            string safeName = SanitizeFileName(string.IsNullOrWhiteSpace(name) ? (isRace ? "race" : "voyage") : name);
+            string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+            savedPath = Path.Combine(exportsDir, safeName + "-" + stamp + ".voyage.json");
+            File.WriteAllText(savedPath, exported.Json, Encoding.UTF8);
+            return exported;
+        }
+
+        internal string SaveCourseDraft(string courseId, string courseJson)
+        {
+            string logPath = CurrentLogPath();
+            string exportsDir = Path.Combine(Path.GetDirectoryName(logPath) ?? ".", "exports");
+            Directory.CreateDirectory(exportsDir);
+            string safeName = SanitizeFileName(string.IsNullOrWhiteSpace(courseId) ? "race" : courseId);
+            string stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+            string path = Path.Combine(exportsDir, safeName + "-" + stamp + ".course.json");
+            File.WriteAllText(path, courseJson, Encoding.UTF8);
+            return path;
+        }
+
+        internal System.Collections.Generic.HashSet<int> VisitedIslandNumbers()
+        {
+            var visited = new System.Collections.Generic.HashSet<int>();
+            try
+            {
+                string logPath = CurrentLogPath();
+                if (File.Exists(logPath))
+                {
+                    var parsed = VoyageExport.ParseJsonl(File.ReadAllText(logPath, Encoding.UTF8));
+                    foreach (int isl in parsed.VisitedIslands) visited.Add(isl);
+                }
+            }
+            catch { /* ignore read errors */ }
+            try
+            {
+                if (atPort != null)
+                {
+                    int moored = Discoveries.IslandOf(atPort);
+                    if (moored >= 0) visited.Add(moored);
+                }
+                var underfoot = Discoveries.IslandUnderfoot();
+                if (underfoot != null && underfoot.islandIndex >= 0) visited.Add(underfoot.islandIndex);
+            }
+            catch { /* ignore runtime lookup errors */ }
+            return visited;
+        }
+
+        internal System.Collections.Generic.List<ChartPreview.WorldIsland> CurrentWorldIslands(bool onlyVisited = true)
+        {
+            var result = new System.Collections.Generic.List<ChartPreview.WorldIsland>();
+            if (Refs.islands == null || FloatingOriginManager.instance == null) return result;
+            bool isVanilla = string.Equals(CurrentWorldKey(), "vanilla", StringComparison.OrdinalIgnoreCase);
+            var visited = (!isVanilla && onlyVisited) ? VisitedIslandNumbers() : null;
+            var specByNum = new System.Collections.Generic.Dictionary<int, ChartroomCatalog.IslandSpec>();
+            foreach (var isl in ChartroomCatalog.VanillaIslands)
+                if (isl.Number.HasValue) specByNum[isl.Number.Value] = isl;
+            for (int i = 0; i < Refs.islands.Length; i++)
+            {
+                Transform t = Refs.islands[i];
+                if (t == null) continue;
+                if (visited != null && !visited.Contains(i)) continue;
+                Vector3 globe = FloatingOriginManager.instance.GetGlobeCoords(t);
+                specByNum.TryGetValue(i, out var spec);
+                result.Add(new ChartPreview.WorldIsland
+                {
+                    IslandNumber = i,
+                    Lat = globe.z,
+                    Lon = globe.x,
+                    ReachDeg = spec != null ? spec.ReachDeg : 0.06,
+                    Secret = spec != null && spec.Secret
+                });
+            }
+            return result;
+        }
+
+        internal System.Collections.Generic.List<VoyageExport.CourseStopInput> AvailableRaceStops(bool onlyVisited = true)
+        {
+            var stops = new System.Collections.Generic.List<VoyageExport.CourseStopInput>();
+            string worldKey = CurrentWorldKey();
+            if (string.Equals(worldKey, "vanilla", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var isl in ChartroomCatalog.VanillaIslands)
+                {
+                    if (!isl.Number.HasValue) continue;
+                    stops.Add(new VoyageExport.CourseStopInput
+                    {
+                        IslandId = isl.Id,
+                        Name = isl.Name,
+                        Lat = isl.Lat,
+                        Lon = isl.Lon,
+                        Secret = isl.Secret
+                    });
+                }
+            }
+            else if (Port.ports != null && FloatingOriginManager.instance != null)
+            {
+                var visited = onlyVisited ? VisitedIslandNumbers() : null;
+                var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (Port port in Port.ports)
+                {
+                    if (port == null || !port.isActiveAndEnabled) continue;
+                    if (visited != null)
+                    {
+                        int islandNum = Discoveries.IslandOf(port);
+                        if (islandNum < 0 || !visited.Contains(islandNum)) continue;
+                    }
+                    string portName = port.GetPortName();
+                    if (string.IsNullOrWhiteSpace(portName) || !seen.Add(portName)) continue;
+                    Vector3 globe = FloatingOriginManager.instance.GetGlobeCoords(port.transform);
+                    stops.Add(new VoyageExport.CourseStopInput
+                    {
+                        Name = portName.Trim(),
+                        Lat = globe.z,
+                        Lon = globe.x,
+                        Secret = false
+                    });
+                }
+            }
+            stops.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+            return stops;
+        }
+
+        /// <summary>
+        /// Exports the current slot's JSONL log to a Chartroom-compatible <c>.voyage.json</c> file on disk
+        /// under the Voyage Recorder exports folder and returns its export payload and file path.
+        /// </summary>
+        internal VoyageExport.ExportResult ExportCurrentVoyage(bool raceStretchOnly, string name, out string savedPath)
+        {
+            var parsed = LoadCurrentLog();
             var exported = VoyageExport.BuildVoyageJson(parsed, Version, raceStretchOnly, name: name ?? "", includeMarks: true);
 
+            string logPath = CurrentLogPath();
             string exportsDir = Path.Combine(Path.GetDirectoryName(logPath) ?? ".", "exports");
             Directory.CreateDirectory(exportsDir);
             string safeName = SanitizeFileName(string.IsNullOrWhiteSpace(name) ? (raceStretchOnly ? "race" : "voyage") : name);

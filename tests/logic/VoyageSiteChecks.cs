@@ -180,6 +180,68 @@ namespace VoyageRecorder
             bool imgsDiffer = false;
             for (int i = 0; i < noSpoilerImg.Length; i++) if (noSpoilerImg[i] != withSpoilerImg[i]) { imgsDiffer = true; break; }
             check(imgsDiffer, "RenderWorld changes output when showSpoilers toggles spoilerCells on");
+
+            // 14. Track anchors, explicit range export, race validation, and simple port-to-port race creation
+            string multiLegLog = string.Join("\n", new[]
+            {
+                "{\"type\":\"session\",\"game\":\"g-range\",\"world\":{\"kind\":\"vanilla\"}}",
+                "{\"type\":\"position\",\"day\":1,\"hour\":6.0,\"lat\":31.1055,\"lon\":-4.8672,\"boat\":\"Dhow\"}",
+                "{\"type\":\"port\",\"day\":1,\"hour\":6.0,\"port\":\"Gold Rock City\",\"island\":1}",
+                "{\"type\":\"position\",\"day\":1,\"hour\":12.0,\"lat\":31.5,\"lon\":-4.9,\"boat\":\"Dhow\"}",
+                "{\"type\":\"position\",\"day\":2,\"hour\":6.0,\"lat\":32.7484,\"lon\":-5.0826,\"boat\":\"Dhow\"}",
+                "{\"type\":\"port\",\"day\":2,\"hour\":6.0,\"port\":\"Oasis\",\"island\":20}",
+                "{\"type\":\"position\",\"day\":3,\"hour\":6.0,\"lat\":31.1055,\"lon\":-4.8672,\"boat\":\"Dhow\"}"
+            });
+            var rangeLog = VoyageExport.ParseJsonl(multiLegLog);
+            var anchors = VoyageExport.BuildTrackAnchors(rangeLog);
+            check(anchors.Count >= 3 && anchors[0].PointIndex == 0 && anchors[anchors.Count - 1].PointIndex == 3,
+                "BuildTrackAnchors includes start, port visits, and latest");
+            var sliced = VoyageExport.BuildVoyageJson(rangeLog, "0.4.6", raceStretchOnly: false, name: "Leg 1", fromIndex: 0, toIndex: 2);
+            check(sliced.PointCount == 3 && Math.Abs(sliced.EndT - 54.0) < 0.01,
+                "BuildVoyageJson slices to explicit fromIndex/toIndex");
+
+            var simpleCourse = new ChartroomCatalog.CourseBoard
+            {
+                Id = "grc-oasis",
+                Name = "GRC to Oasis",
+                World = "vanilla",
+                Ordered = true,
+                Start = new ChartroomCatalog.CoursePlace { Name = "Gold Rock City", IslandNumber = 1, Lat = 31.1055, Lon = -4.8672, ReachDeg = 0.1, IsIsland = true },
+                FinishAtLastCheckpoint = true
+            };
+            simpleCourse.Checkpoints.Add(new ChartroomCatalog.CoursePlace { Name = "Oasis", IslandNumber = 20, Lat = 32.7484, Lon = -5.0826, ReachDeg = 0.06, IsIsland = true });
+            bool foundRange = VoyageExport.FindRaceRange(rangeLog, simpleCourse, out int rf, out int rt);
+            var validCheck = VoyageExport.ValidateRaceRun(rangeLog, simpleCourse, rf, rt);
+            check(foundRange && rf == 0 && rt == 2 && validCheck.Valid,
+                "FindRaceRange and ValidateRaceRun locate and validate matching port-to-port race leg");
+            var invalidCheck = VoyageExport.ValidateRaceRun(rangeLog, simpleCourse, 0, 1);
+            check(!invalidCheck.Valid, "ValidateRaceRun flags missing checkpoint when stretch ends early");
+
+            var stops = new List<VoyageExport.CourseStopInput>
+            {
+                new VoyageExport.CourseStopInput { IslandId = "alankh/gold_rock_city", Name = "Gold Rock City", Lat = 31.1055, Lon = -4.8672 },
+                new VoyageExport.CourseStopInput { IslandId = "alankh/oasis", Name = "Oasis", Lat = 32.7484, Lon = -5.0826 }
+            };
+            string vanillaCourseJson = VoyageExport.BuildSimpleCourseJson("GRC to Oasis!", "vanilla", "Skeptic043", stops, ordered: true, description: "", out string vanillaId);
+            check(vanillaId == "grc-to-oasis" && vanillaCourseJson.Contains("\"island\":\"alankh/gold_rock_city\"") && vanillaCourseJson.Contains("\"lastCheckpoint\":true"),
+                "BuildSimpleCourseJson emits valid vanilla island course JSON");
+            string ssCourseJson = VoyageExport.BuildSimpleCourseJson("Scrambled Sprint", "ss-0123456789abcdef", "Skeptic043", stops, ordered: false, description: "", out string ssId);
+            check(ssId == "scrambled-sprint" && ssCourseJson.Contains("\"radiusNm\":3") && !ssCourseJson.Contains("\"island\":"),
+                "BuildSimpleCourseJson uses 3 nm marks for Scrambled Seas worlds");
+
+            var extracted = VoyageExport.ExtractWaypointsFromLog(rangeLog);
+            check(extracted.Count == 2 && extracted[0].Name == "Gold Rock City" && extracted[1].Name == "Oasis",
+                "ExtractWaypointsFromLog pulls unique port visits and marks in chronological order");
+            byte[] selImg = ChartPreview.RenderTrackSelection(rangeLog, 0, 2, 120, 80);
+            var ssIslands = new List<ChartPreview.WorldIsland>
+            {
+                new ChartPreview.WorldIsland { IslandNumber = 1, Lat = 31.1055, Lon = -4.8672, ReachDeg = 0.1, Secret = false }
+            };
+            byte[] draftImg = ChartPreview.RenderDraftCourse(extracted, "ss-0123456789abcdef", ordered: true, playerLat: 31.5, playerLon: -4.9, width: 120, height: 80, worldIslands: ssIslands);
+            check(rangeLog.VisitedIslands.Contains(1) && rangeLog.VisitedIslands.Contains(20),
+                "ParseJsonl tracks visited island numbers from port visits");
+            check(selImg.Length == 120 * 80 * 4 && draftImg.Length == 120 * 80 * 4,
+                "RenderTrackSelection and RenderDraftCourse render valid RGBA32 previews with coastline polygons");
         }
     }
 }

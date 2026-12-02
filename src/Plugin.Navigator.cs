@@ -81,8 +81,8 @@ namespace VoyageRecorder
         }
 
         // With Navigator fixes on and Virtual Crew's readings reaching us, the navigator's fixes stand in for your
-        // automatic and manual positions, so the chart shows only what the navigator found. Ports and landfalls
-        // are still written.
+        // automatic positions, so the chart shows what the navigator found unless you manually mark a location.
+        // Manual marks, notes, ports and landfalls are still written.
         private bool NavigatorReplacesPositions => navigatorFixes.Value && NavigatorReadingPatch.Hooked;
 
         // The fix with the boat, course, speed and wind when it was taken, but not where you really are.
