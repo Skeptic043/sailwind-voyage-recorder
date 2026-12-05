@@ -1,3 +1,5 @@
+![Voyage Recorder icon](https://raw.githubusercontent.com/Skeptic043/sailwind-voyage-recorder/main/icon.png)
+
 # Voyage Recorder
 
 A companion mod for [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom/releases/latest) that records your voyage so Chartroom can draw your course automatically. Voyage Recorder also brings [Chartroom Voyages](https://skeptic043.github.io/sailwind-chartroom-voyages/) in-game with notice boards for browsing races, leaderboards, shared worlds, tracking race checkpoints as you sail, and publishing routes, worlds, and race runs.
