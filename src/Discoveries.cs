@@ -79,6 +79,30 @@ namespace VoyageRecorder
         /// <summary>The world this game is played in, read once for each session line.</summary>
         public static WorldInfo World() => ScrambledSeas.World();
 
+        /// <summary>
+        /// The islands Terra Incognita built for this game, read once for each session line: null without it or
+        /// before it has built any. They stand on the island tracker like the game's own, with island number 0.
+        /// </summary>
+        public static TerraInfo TerraIncognita()
+        {
+            if (!Chainloader.PluginInfos.TryGetValue("com.terraincognita", out var info) || IslandDistanceTracker.instance == null) return null;
+            var terra = new TerraInfo { Version = info.Metadata?.Version?.ToString() };
+            if (GameState.modData != null && GameState.modData.TryGetValue("TerraIncognita.seed", out string seed) &&
+                int.TryParse(seed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) terra.Seed = value;
+            foreach (IslandHorizon island in IslandDistanceTracker.instance.islands)
+            {
+                if (island == null || !IsTerraIsland(island)) continue;
+                var (prefab, yaw) = TerraOutline(island);
+                Vector3 globe = FloatingOriginManager.instance.GetGlobeCoords(island.transform);
+                terra.Islands.Add(new TerraIsland
+                {
+                    Id = island.name, Name = island.name.Substring(TerraIslandPrefix.Length),
+                    Prefab = prefab, Yaw = yaw, Lat = globe.z, Lon = globe.x
+                });
+            }
+            return terra.Islands.Count > 0 ? terra : null;
+        }
+
         /// <summary>Every loaded BepInEx plugin, read once for each session line.</summary>
         public static List<LoadedPlugin> Plugins()
         {
@@ -179,10 +203,15 @@ namespace VoyageRecorder
                     return 0;
                 }
                 var offsets = new List<double>();
+                var islandOffsets = new List<double>();
                 foreach (string name in new[] { "archOffsets", "islandOffsets" })
                 {
                     if (type.GetProperty(name)?.GetValue(container, null) is Vector3[] vectors)
+                    {
                         foreach (Vector3 vector in vectors) offsets.AddRange(new double[] { vector.x, vector.y, vector.z });
+                        if (name == "islandOffsets")
+                            foreach (Vector3 vector in vectors) islandOffsets.AddRange(new double[] { vector.x, vector.z });
+                    }
                     else missing.Add(name);
                 }
                 var world = new WorldInfo
@@ -191,7 +220,7 @@ namespace VoyageRecorder
                     MinArchipelagoSeparation = Number("minArchipelagoSeparation"), MinIslandSeparation = Number("minIslandSeparation"),
                     LonMin = Number("worldLonMin"), LonMax = Number("worldLonMax"), LatMin = Number("worldLatMin"), LatMax = Number("worldLatMax"),
                     BorderExpander = Number("borderExpander"), Scrambler = Number("version"), ScrambledSeas = version,
-                    Layout = LogFormat.LayoutFingerprint(offsets)
+                    Layout = LogFormat.LayoutFingerprint(offsets), IslandOffsets = islandOffsets.ToArray()
                 };
                 if (missing.Count == 0) return world;
                 Plugin.LogOnce("Voyage Recorder could not read Scrambled Seas' " + string.Join(", ", missing) + ", so recordings leave the world out.");

@@ -17,7 +17,7 @@ namespace VoyageRecorder
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.4.5";
+        public const string Version = "0.4.7";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -27,6 +27,7 @@ namespace VoyageRecorder
         private ConfigEntry<KeyboardShortcut> markerKey;
         private ConfigEntry<int> interval;
         private ConfigEntry<bool> startOnLoad;
+        private ConfigEntry<bool> loadMessage;
         private ConfigEntry<bool> sleepReadings;
         private ConfigEntry<bool> duringSleep;
         private ConfigEntry<RecordingArea> recordingArea;
@@ -86,9 +87,12 @@ namespace VoyageRecorder
             // Configuration Manager lists a section's settings by Order, highest first.
             interval = Config.Bind("Recording", "Interval", 60, new ConfigDescription(
                 "Seconds between readings while recording, in game time.",
-                new AcceptableValueRange<int>(10, 600), new ConfigurationManagerAttributes { Order = 6 }));
+                new AcceptableValueRange<int>(10, 600), new ConfigurationManagerAttributes { Order = 7 }));
             startOnLoad = Config.Bind("Recording", "Start recording on load", false, new ConfigDescription(
                 "Start recording by itself when you load a save or start a new game, once you're in the game.", null,
+                new ConfigurationManagerAttributes { Order = 6 }));
+            loadMessage = Config.Bind("Recording", "Recording message on load", true, new ConfigDescription(
+                "Show the Recording message when Start recording on load starts recording.", null,
                 new ConfigurationManagerAttributes { Order = 5 }));
             recordingArea = BindRecordingArea(Config);
             navigatorFixes = Config.Bind("Recording", "Navigator fixes", false, new ConfigDescription(
@@ -316,7 +320,7 @@ namespace VoyageRecorder
             }
         }
 
-        private void StartRecording()
+        private void StartRecording(bool notify = true)
         {
             CancelStartWhenPlaying();
             // Leaving while recording was off isn't seen; forget that port rather than time its departure now.
@@ -327,7 +331,7 @@ namespace VoyageRecorder
             StartTimer();
             StartLandfallTimer();
             UpdateDot();
-            Notify("Recording");
+            if (notify) Notify("Recording");
         }
 
         private void StopRecording()
@@ -438,7 +442,7 @@ namespace VoyageRecorder
             while (!GameState.playing || GameState.currentlyLoading || GameState.justStarted) yield return wait;
             startWhenPlaying = null;
             // Turning the setting off meanwhile wins.
-            if (!recording && startOnLoad.Value) StartRecording();
+            if (!recording && startOnLoad.Value) StartRecording(loadMessage.Value);
         }
 
         private void UpdateDot()
@@ -638,7 +642,7 @@ namespace VoyageRecorder
                 text += LogFormat.Header(Version, SaveSlots.currentSlot);
             }
             if (sidecarSessionPending) text += LogFormat.Session(day, hour, GameId, Optional(Discoveries.World, "the world"), Optional(Discoveries.Plugins, "the loaded mods"), Keys,
-                Optional(Discoveries.Climate, "Climate's settings"));
+                Optional(Discoveries.Climate, "Climate's settings"), Optional(Discoveries.TerraIncognita, "Terra Incognita's islands"));
             text += line;
             File.AppendAllText(path, text);
             sidecarSessionPending = false;
@@ -655,7 +659,7 @@ namespace VoyageRecorder
                 text += LogFormat.Header(Version, SaveSlots.currentSlot);
             }
             if (sessionPending) text += LogFormat.Session(day, hour, GameId, Optional(Discoveries.World, "the world"), Optional(Discoveries.Plugins, "the loaded mods"), Keys,
-                Optional(Discoveries.Climate, "Climate's settings"));
+                Optional(Discoveries.Climate, "Climate's settings"), Optional(Discoveries.TerraIncognita, "Terra Incognita's islands"));
             text += line;
             // Opened, appended and closed each time, so Chartroom can read while the game writes.
             File.AppendAllText(path, text);

@@ -1,6 +1,6 @@
 {
   "name": "Voyage_Recorder",
-  "version_number": "0.4.5",
+  "version_number": "0.4.7",
   "website_url": "https://github.com/Skeptic043/sailwind-voyage-recorder",
   "description": "Record your voyage live for Sailwind Chartroom, and browse races, leaderboards, and shared worlds in-game or publish your routes on Chartroom Voyages.",
   "dependencies": [

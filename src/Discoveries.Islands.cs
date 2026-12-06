@@ -47,6 +47,9 @@ namespace VoyageRecorder
             };
         }
 
+        private static bool IsTerraIsland(IslandHorizon island) =>
+            island.islandIndex == 0 && island.name.StartsWith(TerraIslandPrefix, StringComparison.Ordinal);
+
         private static (string Prefab, int? Yaw) TerraOutline(IslandHorizon island)
         {
             // Terra Incognita renames the island root but keeps the prefab name in its rotated terrain data.
@@ -144,8 +147,7 @@ namespace VoyageRecorder
             if (ground == null || !ground.enabled || ground.isTrigger || !ground.gameObject.activeInHierarchy) return null;
 
             IslandHorizon island = ground.GetComponentInParent<IslandHorizon>();
-            if (island != null && (RegisteredIsland(island.islandIndex) == island.transform || island.islandIndex < 0 ||
-                (island.islandIndex == 0 && island.name.StartsWith(TerraIslandPrefix, StringComparison.Ordinal)))) return island;
+            if (island != null && (RegisteredIsland(island.islandIndex) == island.transform || island.islandIndex < 0 || IsTerraIsland(island))) return island;
 
             // Additive scenery follows its island without being parented to its horizon root.
             IslandSceneryScene scenery = ground.GetComponentInParent<IslandSceneryScene>();

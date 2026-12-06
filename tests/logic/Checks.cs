@@ -64,6 +64,18 @@ namespace VoyageRecorder
                 && scrambled.GetProperty("latMax").GetInt32() == 46 && scrambled.GetProperty("scrambler").GetInt32() == 60
                 && scrambled.GetProperty("scrambledSeas").GetString() == "6.0.2" && scrambled.GetProperty("layout").GetString() == "00ff",
                 "a Scrambled Seas world has its seed, settings, versions and layout");
+            var withIslands = Parse(LogFormat.Session(1, 6, "g", new WorldInfo { Scrambled = true, Layout = "00ff", IslandOffsets = new[] { 1200.04, -350.0, 0.0, -0.01 } }, null,
+                null, null, new TerraInfo { Seed = 4242, Version = "0.1.2", Islands = { new TerraIsland { Id = "terra incognita Atoll (route) #12", Name = "Atoll (route) #12", Prefab = "atoll_17", Yaw = 90, Lat = 30.2051234, Lon = -2.4559876 } } }));
+            Check(string.Join(",", withIslands.GetProperty("islandOffsets").EnumerateArray().Select((value) => value.GetDouble())) == "1200,-350,0,0",
+                "a Scrambled Seas session lists each island's move east and north in metres");
+            var terra = withIslands.GetProperty("terraIncognita");
+            var terraIsland = terra.GetProperty("islands")[0];
+            Check(terra.GetProperty("seed").GetInt32() == 4242 && terra.GetProperty("version").GetString() == "0.1.2"
+                && terraIsland.GetProperty("prefab").GetString() == "atoll_17" && terraIsland.GetProperty("yaw").GetInt32() == 90
+                && terraIsland.GetProperty("name").GetString() == "Atoll (route) #12" && terraIsland.GetProperty("lat").GetDouble() == 30.2051234,
+                "a session lists Terra Incognita's seed and every island it built");
+            Check(!vanilla.TryGetProperty("islandOffsets", out _) && !vanilla.TryGetProperty("terraIncognita", out _),
+                "a session without Scrambled Seas or Terra Incognita leaves their islands out");
             string layout = LogFormat.LayoutFingerprint(new[] { 1000.4, -2.0, 30000.0 });
             Check(layout.Length == 16 && layout == LogFormat.LayoutFingerprint(new[] { 999.6, -2.2, 30000.1 }), "layout fingerprint ignores sub-metre differences");
             Check(layout != LogFormat.LayoutFingerprint(new[] { -2.0, 1000.0, 30000.0 }), "layout fingerprint depends on order");

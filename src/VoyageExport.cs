@@ -58,6 +58,8 @@ namespace VoyageRecorder
             public string GameId = "";
             public Dictionary<string, object> World;
             public List<object> Plugins;
+            // The latest game's Terra Incognita islands, as the session line gives them.
+            public Dictionary<string, object> TerraIncognita;
             public readonly List<ParsedPoint> Points = new List<ParsedPoint>();
             public readonly List<ParsedVisit> Visits = new List<ParsedVisit>();
             public readonly HashSet<int> VisitedIslands = new HashSet<int>();
@@ -141,6 +143,7 @@ namespace VoyageRecorder
                         result.Points.Clear();
                         result.Visits.Clear();
                         result.VisitedIslands.Clear();
+                        result.TerraIncognita = null;
                     }
                     if (!string.IsNullOrEmpty(game))
                     {
@@ -151,6 +154,8 @@ namespace VoyageRecorder
                     if (world != null) result.World = world;
                     var plugins = obj.Arr("plugins");
                     if (plugins != null) result.Plugins = plugins;
+                    var terra = obj.Obj("terraIncognita");
+                    if (terra != null) result.TerraIncognita = terra;
                     nextNewSession = result.Points.Count > 0;
                     continue;
                 }
@@ -345,6 +350,8 @@ namespace VoyageRecorder
             };
 
             if (log.Plugins != null) file["plugins"] = log.Plugins;
+            // The game's Terra Incognita islands travel with the voyage, so a chart comparing it can draw them.
+            if (log.TerraIncognita != null) file["terraIncognita"] = log.TerraIncognita;
 
             var exportedPoints = new List<object>(chosen.Count);
             for (int i = 0; i < chosen.Count; i++)

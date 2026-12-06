@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.7
+
+### New
+- Added the `Recording message on load` setting, which hides the pop-up message informing you recording has started when you load a save
+- Recordings now include Scrambled Seas and Terra Incognita island placement information so [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom) can place them correctly
+- Voyages you publish from the harbor board contain Terra Incognita island placements (when present)
+
 ## 0.4.5
 
 ### New

@@ -87,6 +87,26 @@ namespace VoyageRecorder
         public int Scrambler;
         public string ScrambledSeas;
         public string Layout;
+        // Each island's move in metres, east then north, by game island number from island 1.
+        public double[] IslandOffsets;
+    }
+
+    /// <summary>The islands Terra Incognita built for this game, where they stand, and the seed its save keeps.</summary>
+    internal sealed class TerraInfo
+    {
+        public int? Seed;
+        public string Version;
+        public List<TerraIsland> Islands = new List<TerraIsland>();
+    }
+
+    internal sealed class TerraIsland
+    {
+        public string Id;
+        public string Name;
+        public string Prefab;
+        public int? Yaw;
+        public double Lat;
+        public double Lon;
     }
 
     /// <summary>Voyage Recorder's own keys, as BepInEx writes them in its config ("J", "LeftControl + J").</summary>
@@ -192,11 +212,13 @@ namespace VoyageRecorder
         public static string Header(string modVersion, int slot) =>
             new Line("header").Text("format", Format).Int("version", Version).Text("mod", modVersion).Int("slot", slot).End();
 
-        public static string Session(int day, double hour, string game, WorldInfo world = null, IList<LoadedPlugin> plugins = null, RecorderKeys? keys = null, ClimateInfo climate = null)
+        public static string Session(int day, double hour, string game, WorldInfo world = null, IList<LoadedPlugin> plugins = null, RecorderKeys? keys = null, ClimateInfo climate = null, TerraInfo terra = null)
         {
             var line = new Line("session").Int("day", day).Number("hour", hour, 4).Text("game", game);
             if (keys.HasValue) line.Object("keys", Keys(keys.Value));
             if (world != null) line.Object("world", World(world));
+            if (world?.IslandOffsets != null) line.Numbers("islandOffsets", world.IslandOffsets, 1);
+            if (terra != null) line.Object("terraIncognita", Terra(terra));
             if (climate != null) line.Object("climate", Climate(climate));
             if (plugins != null)
             {
@@ -273,6 +295,15 @@ namespace VoyageRecorder
                 .Int("lonMin", world.LonMin).Int("lonMax", world.LonMax).Int("latMin", world.LatMin).Int("latMax", world.LatMax)
                 .Int("borderExpander", world.BorderExpander).Int("scrambler", world.Scrambler)
                 .Text("scrambledSeas", world.ScrambledSeas).Text("layout", world.Layout);
+        }
+
+        private static Line Terra(TerraInfo terra)
+        {
+            var islands = new List<Line>(terra.Islands.Count);
+            foreach (TerraIsland island in terra.Islands)
+                islands.Add(new Line().Text("id", island.Id).Text("name", island.Name).Text("prefab", island.Prefab).Int("yaw", island.Yaw)
+                    .Number("lat", island.Lat, 7).Number("lon", island.Lon, 7));
+            return new Line().Int("seed", terra.Seed).Text("version", terra.Version).Array("islands", islands);
         }
 
         public static string Position(Reading reading) => ReadingFields(new Line("position"), reading).End();
@@ -420,12 +451,16 @@ namespace VoyageRecorder
 
             public Line Number(string name, double? value, int decimals)
             {
-                if (!value.HasValue) return this;
-                double rounded = Math.Round(value.Value, decimals);
+                if (value.HasValue) Name(name).Append(Format(value.Value, decimals));
+                return this;
+            }
+
+            private static string Format(double value, int decimals)
+            {
+                double rounded = Math.Round(value, decimals);
                 // Never write "-0".
                 if (rounded == 0) rounded = 0;
-                Name(name).Append(rounded.ToString("0." + new string('#', decimals), Invariant));
-                return this;
+                return rounded.ToString("0." + new string('#', decimals), Invariant);
             }
 
             public Line Bool(string name, bool? value)
@@ -437,6 +472,20 @@ namespace VoyageRecorder
             public Line Text(string name, string value)
             {
                 if (!string.IsNullOrEmpty(value)) Name(name).Append(Quote(value));
+                return this;
+            }
+
+            public Line Numbers(string name, IEnumerable<double> values, int decimals)
+            {
+                StringBuilder builder = Name(name).Append('[');
+                bool first = true;
+                foreach (double value in values)
+                {
+                    if (!first) builder.Append(',');
+                    first = false;
+                    builder.Append(Format(value, decimals));
+                }
+                builder.Append(']');
                 return this;
             }
 

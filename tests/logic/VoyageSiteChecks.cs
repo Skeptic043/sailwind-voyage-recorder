@@ -55,6 +55,16 @@ namespace VoyageRecorder
             check(doc.GetProperty("visits").GetArrayLength() == 1, "exported voyage json includes in-range port visit");
             check(doc.GetProperty("game").GetString() == VoyageExport.HashGameId("game-a"), "exported voyage hashes game id");
 
+            string terraSession = "{\"type\":\"session\",\"day\":1,\"hour\":6,\"game\":\"game-t\",\"world\":{\"kind\":\"vanilla\"},\"terraIncognita\":{\"seed\":7,\"islands\":[{\"id\":\"terra incognita Atoll (route) #1\",\"prefab\":\"atoll_17\",\"yaw\":0,\"lat\":30,\"lon\":-2}]}}\n";
+            string terraPoints = "{\"type\":\"position\",\"day\":1,\"hour\":6,\"lat\":30,\"lon\":-2}\n{\"type\":\"position\",\"day\":1,\"hour\":7,\"lat\":30.1,\"lon\":-2}\n";
+            var terraDoc = JsonDocument.Parse(VoyageExport.BuildVoyageJson(VoyageExport.ParseJsonl(terraSession + terraPoints), "0.4.6", raceStretchOnly: false).Json).RootElement;
+            check(terraDoc.GetProperty("terraIncognita").GetProperty("seed").GetInt32() == 7 &&
+                terraDoc.GetProperty("terraIncognita").GetProperty("islands")[0].GetProperty("prefab").GetString() == "atoll_17",
+                "an exported voyage carries its game's Terra Incognita islands");
+            string nextGame = "{\"type\":\"session\",\"day\":1,\"hour\":6,\"game\":\"game-u\",\"world\":{\"kind\":\"vanilla\"}}\n";
+            var nextDoc = JsonDocument.Parse(VoyageExport.BuildVoyageJson(VoyageExport.ParseJsonl(terraSession + terraPoints + nextGame + terraPoints), "0.4.6", raceStretchOnly: false).Json).RootElement;
+            check(!nextDoc.TryGetProperty("terraIncognita", out _), "a later game without Terra Incognita doesn't carry an earlier game's islands");
+
             // 4. Issue body formatting matches submit.mjs expectations
             string issueBody = VoyageExport.EnterRaceIssueBody("alankh-tour", raceExport.Json, true);
             check(issueBody.Contains("### Course id\n\nalankh-tour") && issueBody.Contains("### Run file\n\n```json\n"),
