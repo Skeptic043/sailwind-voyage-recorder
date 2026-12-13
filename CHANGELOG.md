@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.8
+
+### Fixed
+- `Navigator fixes` now work with [Virtual Crew](https://github.com/JohnGilb/SailwindVirtualCrew) 0.3+, including Navigator name and their Claimed Intelligence (thanks StormCleric on Discord for the report)
+
 ## 0.4.7
 
 ### New

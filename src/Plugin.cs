@@ -17,7 +17,7 @@ namespace VoyageRecorder
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.4.7";
+        public const string Version = "0.4.8";
 
         private static Plugin instance;
         private static ManualLogSource log;

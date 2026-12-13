@@ -19,7 +19,7 @@ namespace VoyageRecorder
             // Whether Virtual Crew's readings reach Voyage Recorder: only then can they stand in for your position.
             internal static bool Hooked => target != null;
             private static MethodBase target;
-            private static PropertyInfo method, isFailure, hasLat, lat, hasLon, lon, navigator, intelligence, crewName;
+            private static PropertyInfo method, isFailure, hasLat, lat, hasLon, lon, takenBy, takerClaimedIntelligence, navigator, intelligence, crewName;
 
             private static bool Prepare()
             {
@@ -28,13 +28,29 @@ namespace VoyageRecorder
                 return Bind(info.Instance.GetType().Assembly) != null;
             }
 
+            // Locate RecordNavigationResult from VirtualCrewManager's parameter type instead of calling
+            // virtualCrew.GetType("SailwindVirtualCrew.NavigationResult"): Virtual Crew 0.3+ moved NavigationResult
+            // into SailwindVirtualCrew.Core.dll without a TypeForwardedTo attribute on the main plugin assembly.
+            private static MethodInfo FindRecordNavigationResult(Type manager)
+            {
+                if (manager == null) return null;
+                foreach (MethodInfo candidate in manager.GetMethods(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (candidate.Name != "RecordNavigationResult") continue;
+                    ParameterInfo[] parameters = candidate.GetParameters();
+                    if (parameters.Length == 1 && parameters[0].ParameterType.FullName == "SailwindVirtualCrew.NavigationResult")
+                        return candidate;
+                }
+                return null;
+            }
+
             // The method to patch in Virtual Crew's assembly, or null without the parts fixes need. The binding check
             // calls this directly with Virtual Crew's DLL.
             internal static MethodBase Bind(Assembly virtualCrew)
             {
-                Type manager = virtualCrew.GetType("SailwindVirtualCrew.VirtualCrewManager");
-                Type result = virtualCrew.GetType("SailwindVirtualCrew.NavigationResult");
-                MethodInfo record = manager?.GetMethod("RecordNavigationResult", BindingFlags.Public | BindingFlags.Instance, null, new[] { result }, null);
+                Type manager = virtualCrew?.GetType("SailwindVirtualCrew.VirtualCrewManager");
+                MethodInfo record = FindRecordNavigationResult(manager);
+                Type result = record?.GetParameters()[0].ParameterType;
                 navigator = manager?.GetProperty("Navigator", BindingFlags.Public | BindingFlags.Instance);
                 intelligence = navigator?.PropertyType.GetProperty("Intelligence", BindingFlags.Public | BindingFlags.Instance);
                 // Optional: the fix still records without the navigator's name.
@@ -46,7 +62,10 @@ namespace VoyageRecorder
                 lat = Read("Latitude");
                 hasLon = Read("HasLongitude");
                 lon = Read("Longitude");
-                if (record == null || intelligence == null || method == null || isFailure == null
+                // Virtual Crew 0.3+ stamps who took the reading and their claimed intelligence on NavigationResult.
+                takenBy = Read("TakenBy");
+                takerClaimedIntelligence = Read("TakerClaimedIntelligence");
+                if (record == null || (takerClaimedIntelligence == null && intelligence == null) || method == null || isFailure == null
                     || hasLat == null || lat == null || hasLon == null || lon == null)
                 {
                     LogOnce("Virtual Crew was found, but not the parts navigator fixes need, so they aren't recorded.");
@@ -66,11 +85,26 @@ namespace VoyageRecorder
                     double? fixLat = (bool)hasLat.GetValue(__0, null) ? LogFormat.QuarterDegree(Convert.ToDouble(lat.GetValue(__0, null))) : (double?)null;
                     double? fixLon = (bool)hasLon.GetValue(__0, null) ? LogFormat.QuarterDegree(Convert.ToDouble(lon.GetValue(__0, null))) : (double?)null;
                     if (fixLat == null && fixLon == null) return;
-                    // Virtual Crew uses the crewman who started the reading; the navigator now is almost always the same
-                    // one. Like Virtual Crew, take Intelligence 3 if there's none.
-                    object crewman = navigator.GetValue(__instance, null);
-                    int smarts = crewman != null ? (int)intelligence.GetValue(crewman, null) : 3;
-                    string name = crewman != null ? crewName?.GetValue(crewman, null) as string : null;
+                    string name = takenBy?.GetValue(__0, null) as string;
+                    int smarts;
+                    if (takerClaimedIntelligence != null)
+                    {
+                        smarts = Math.Max(1, Convert.ToInt32(takerClaimedIntelligence.GetValue(__0, null)));
+                        if (string.IsNullOrEmpty(name) && navigator != null)
+                        {
+                            object crewman = navigator.GetValue(__instance, null);
+                            name = crewman != null ? crewName?.GetValue(crewman, null) as string : null;
+                        }
+                    }
+                    else
+                    {
+                        // Older Virtual Crew (0.2.x) didn't stamp the taker on NavigationResult; fall back to the
+                        // active navigator's Intelligence (or 3 if none).
+                        object crewman = navigator?.GetValue(__instance, null);
+                        smarts = crewman != null ? (int)intelligence.GetValue(crewman, null) : 3;
+                        if (string.IsNullOrEmpty(name) && crewman != null)
+                            name = crewName?.GetValue(crewman, null) as string;
+                    }
                     instance.RecordNavigatorFix(LogFormat.ToolName(method.GetValue(__0, null)?.ToString()), fixLat, fixLon, LogFormat.NavigatorError(smarts), name);
                 }
                 catch (Exception exception)
