@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.9
+
+### New
+- Added the `Hide Chartroom Voyages boards` setting under `Display` to hide the in-world notice boards at Gold Rock City, Fort Aestrin, and Dragon Cliffs (thanks Vivi001 on Discord for the suggestion)
+
 ## 0.4.8
 
 ### Fixed

@@ -37,6 +37,14 @@ namespace VoyageRecorder
         private static Texture2D pinnedChart;
         private static Texture2D defaultChart;
         private static Texture2D woodTexture;
+        private static bool boardsVisible = true;
+
+        internal static void SetVisible(bool visible)
+        {
+            boardsVisible = visible;
+            foreach (var pair in spawnedByIsland)
+                if (pair.Value != null) pair.Value.SetActive(visible);
+        }
 
         internal static void PinChartTexture(Texture2D chart)
         {
@@ -161,6 +169,7 @@ namespace VoyageRecorder
             interact.lookText = "Chartroom Voyages";
             interact.description = "";
 
+            boardRoot.SetActive(boardsVisible);
             spawnedByIsland[island] = boardRoot;
         }
 

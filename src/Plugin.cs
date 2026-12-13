@@ -17,7 +17,7 @@ namespace VoyageRecorder
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.4.8";
+        public const string Version = "0.4.9";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -44,6 +44,7 @@ namespace VoyageRecorder
         private ConfigEntry<bool> showDot;
         private ConfigEntry<DotCorner> dotCorner;
         private ConfigEntry<DotSize> dotSize;
+        private ConfigEntry<bool> hideVoyagesBoards;
 
         private bool recording;
         // A session line goes before the first reading after each load or new game.
@@ -120,6 +121,10 @@ namespace VoyageRecorder
                 "The corner the dot sits in.", null, new ConfigurationManagerAttributes { Order = 2 }));
             dotSize = Config.Bind("Recording dot", "Size", DotSize.Small, new ConfigDescription(
                 "How big the dot is.", null, new ConfigurationManagerAttributes { Order = 1 }));
+            hideVoyagesBoards = Config.Bind("Display", "Hide Chartroom Voyages boards", false,
+                "Hides the in-world Chartroom Voyages notice boards at Gold Rock City, Fort Aestrin, and Dragon Cliffs.");
+            CapitalBoards.SetVisible(!hideVoyagesBoards.Value);
+            hideVoyagesBoards.SettingChanged += (_, __) => CapitalBoards.SetVisible(!hideVoyagesBoards.Value);
             recordKey.SettingChanged += (_, __) => KeysChanged();
             locationKey.SettingChanged += (_, __) => KeysChanged();
             markerKey.SettingChanged += (_, __) => KeysChanged();

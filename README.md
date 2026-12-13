@@ -50,6 +50,7 @@ Settings can be changed after the first launch in `BepInEx/config/com.skeptic043
 | `Show` (Recording dot) | `false` | Show a flashing red dot in a corner of the screen while recording. |
 | `Corner` (Recording dot) | `TopRight` | Choose the dot's corner: `TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. |
 | `Size` (Recording dot) | `Small` | `Small` or `Large`. |
+| `Hide Chartroom Voyages boards` | `false` | Hides the in-world notice boards at Gold Rock City, Fort Aestrin, and Dragon Cliffs. |
 
 ## Compatibility
 
