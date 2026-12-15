@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+### Changed
+- In-game GitHub sign-in now uses a scoped GitHub App that can only open and view issues on [Chartroom Voyages](https://github.com/Skeptic043/sailwind-chartroom-voyages) instead of requesting broad repository access
+- Plain voyage uploads now omit real-world timestamps and loaded mod lists, while race entries shift real-world timestamps to elapsed seconds starting at zero
+
 ## 0.4.9
 
 ### New

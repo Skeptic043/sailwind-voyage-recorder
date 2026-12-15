@@ -24,7 +24,7 @@ namespace VoyageRecorder
         {
             SiteClient = new ChartroomClient();
             githubClientId = config.Bind("Chartroom Voyages", "GitHub OAuth Client ID", "",
-                "Optional override for the built-in GitHub OAuth App Client ID (Device Flow). Leave blank to use the default.");
+                "Optional override for the built-in GitHub App Client ID (Device Flow, scoped to Chartroom Voyages issues only). Leave blank to use the default.");
         }
 
         private Coroutine spawnBoardsRoutine;
@@ -208,7 +208,8 @@ namespace VoyageRecorder
         /// </summary>
         internal VoyageExport.ExportResult ExportVoyageRange(VoyageExport.ParsedLog log, int fromIndex, int toIndex, string name, bool isRace, out string savedPath)
         {
-            var exported = VoyageExport.BuildVoyageJson(log, Version, raceStretchOnly: false, name: name ?? "", includeMarks: true, fromIndex: fromIndex, toIndex: toIndex);
+            var exported = VoyageExport.BuildVoyageJson(log, Version, raceStretchOnly: false, name: name ?? "", includeMarks: true,
+                fromIndex: fromIndex, toIndex: toIndex, includePlugins: isRace, includeUtc: isRace);
             string logPath = CurrentLogPath();
             string exportsDir = Path.Combine(Path.GetDirectoryName(logPath) ?? ".", "exports");
             Directory.CreateDirectory(exportsDir);
@@ -340,7 +341,8 @@ namespace VoyageRecorder
         internal VoyageExport.ExportResult ExportCurrentVoyage(bool raceStretchOnly, string name, out string savedPath)
         {
             var parsed = LoadCurrentLog();
-            var exported = VoyageExport.BuildVoyageJson(parsed, Version, raceStretchOnly, name: name ?? "", includeMarks: true);
+            var exported = VoyageExport.BuildVoyageJson(parsed, Version, raceStretchOnly, name: name ?? "", includeMarks: true,
+                includePlugins: raceStretchOnly, includeUtc: raceStretchOnly);
 
             string logPath = CurrentLogPath();
             string exportsDir = Path.Combine(Path.GetDirectoryName(logPath) ?? ".", "exports");

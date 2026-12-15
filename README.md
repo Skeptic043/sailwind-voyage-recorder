@@ -20,7 +20,7 @@ Install Voyage Recorder through [Sailwind Mod Synchronizer](https://github.com/f
 
 Press `J` to start or stop recording. The game briefly shows `Recording` or `Stopped recording` to confirm the current state, and you can optionally show a flashing red dot in a corner of the screen while recording. Press `V` to record your current location once. `Shift + V` opens a small menu where you can open Chartroom Voyages, mark a race start, checkpoint or finish, write a note about where you are, or undo your last mark. In [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom), choose `Follow live (Voyage Recorder)` to find your saved recordings automatically. Chartroom adds locations to the chart as they are recorded, including the information selected in the configuration. Recordings are stored separately for each save slot in the `Voyage Recorder` folder beside your Sailwind saves. On Windows, this is `%USERPROFILE%\AppData\LocalLow\Raw Lion Workshop\Sailwind\Voyage Recorder`. On Mac, it is under `drive_c/users/<user>/AppData/LocalLow/Raw Lion Workshop/Sailwind/Voyage Recorder` inside your CrossOver, Whisky or other compatibility layer's bottle. To use the recordings in your own tools, see [FORMAT.md](https://github.com/Skeptic043/sailwind-voyage-recorder/blob/main/FORMAT.md) for the file format.
 
-At Gold Rock City, Fort Aestrin, and Dragon Cliffs, a `Chartroom Voyages` notice board lets you browse published races, leaderboards, and worlds with route and heatmap previews in-game (you can also open the same menu anytime from `Shift + V`). Tracking a race automatically marks start, checkpoints, and finish as you sail. Sign in to GitHub once from the bottom-left `GitHub` button for 1-click uploads after confirmation, or stay signed out to save a `.voyage.json` file and open the browser form instead.
+At Gold Rock City, Fort Aestrin, and Dragon Cliffs, a `Chartroom Voyages` notice board lets you browse published races, leaderboards, and worlds with route and heatmap previews in-game (you can also open the same menu anytime from `Shift + V`). Tracking a race automatically marks start, checkpoints, and finish as you sail. For 1-click uploads from in-game after confirmation, sign in to GitHub once from the bottom-left `GitHub` button; this uses a scoped GitHub App token with permission only to open and view issues on [Chartroom Voyages](https://github.com/Skeptic043/sailwind-chartroom-voyages) (no broad repository access). If you prefer not to sign in, stay signed out to save a `.voyage.json` file and open the browser form instead.
 
 ## Configuration
 
@@ -51,6 +51,12 @@ Settings can be changed after the first launch in `BepInEx/config/com.skeptic043
 | `Corner` (Recording dot) | `TopRight` | Choose the dot's corner: `TopLeft`, `TopRight`, `BottomLeft` or `BottomRight`. |
 | `Size` (Recording dot) | `Small` | `Small` or `Large`. |
 | `Hide Chartroom Voyages boards` | `false` | Hides the in-world notice boards at Gold Rock City, Fort Aestrin, and Dragon Cliffs. |
+
+## Companion tools
+
+![Sailwind Chartroom ecosystem](https://raw.githubusercontent.com/Skeptic043/sailwind-voyage-recorder/main/assets/ecosystem.png)
+
+[Chartroom at Sea](https://github.com/Skeptic043/Chartroom-at-Sea) · [Sailwind Chartroom](https://github.com/Skeptic043/sailwind-chartroom) · [Chartroom Voyages](https://skeptic043.github.io/sailwind-chartroom-voyages/)
 
 ## Compatibility
 

@@ -275,7 +275,9 @@ namespace VoyageRecorder
             bool includeMarks = false,
             DateTime? exportedUtc = null,
             int? fromIndex = null,
-            int? toIndex = null)
+            int? toIndex = null,
+            bool includePlugins = false,
+            bool includeUtc = false)
         {
             if (log == null || log.Points.Count < 2)
                 throw new InvalidOperationException("Need at least two recorded positions to export a voyage.");
@@ -349,9 +351,26 @@ namespace VoyageRecorder
                 ["game"] = HashGameId(log.GameId)
             };
 
-            if (log.Plugins != null) file["plugins"] = log.Plugins;
+            if (includePlugins && log.Plugins != null) file["plugins"] = log.Plugins;
             // The game's Terra Incognita islands travel with the voyage, so a chart comparing it can draw them.
             if (log.TerraIncognita != null) file["terraIncognita"] = log.TerraIncognita;
+
+            // When real-time race timing is needed, shift utc to elapsed seconds from 0 so wall-clock times never leave.
+            double? baseUtc = null;
+            if (includeUtc)
+            {
+                for (int i = 0; i < chosen.Count; i++)
+                {
+                    if (chosen[i].Utc.HasValue && (!baseUtc.HasValue || chosen[i].Utc.Value < baseUtc.Value))
+                        baseUtc = chosen[i].Utc.Value;
+                }
+                foreach (ParsedVisit v in log.Visits)
+                {
+                    if (v.T < startT || v.T > endT) continue;
+                    if (v.Utc.HasValue && (!baseUtc.HasValue || v.Utc.Value < baseUtc.Value))
+                        baseUtc = v.Utc.Value;
+                }
+            }
 
             var exportedPoints = new List<object>(chosen.Count);
             for (int i = 0; i < chosen.Count; i++)
@@ -363,7 +382,8 @@ namespace VoyageRecorder
                     ["lat"] = Round(p.Lat, 7),
                     ["lon"] = Round(p.Lon, 7)
                 };
-                if (p.Utc.HasValue) pt["utc"] = Round(p.Utc.Value, 3);
+                if (includeUtc && baseUtc.HasValue && p.Utc.HasValue)
+                    pt["utc"] = Round(Math.Max(0.0, p.Utc.Value - baseUtc.Value), 3);
                 if (p.Knots.HasValue) pt["knots"] = Round(p.Knots.Value, 1);
                 if (p.Course.HasValue) pt["course"] = Round(p.Course.Value, 1);
                 if (p.WindFrom.HasValue) pt["windFrom"] = Round(p.WindFrom.Value, 1);
@@ -388,7 +408,8 @@ namespace VoyageRecorder
                     ["island"] = v.Island,
                     ["t"] = Round(v.T, 4)
                 };
-                if (v.Utc.HasValue) visitObj["utc"] = Round(v.Utc.Value, 3);
+                if (includeUtc && baseUtc.HasValue && v.Utc.HasValue)
+                    visitObj["utc"] = Round(Math.Max(0.0, v.Utc.Value - baseUtc.Value), 3);
                 visits.Add(visitObj);
             }
             file["visits"] = visits;
@@ -476,12 +497,12 @@ namespace VoyageRecorder
 
         /// <summary>Formats an <c>enter-race</c> GitHub Issue body matching <c>submit.mjs</c>'s <c>formFields</c>.</summary>
         public static string EnterRaceIssueBody(string courseId, string voyageJson, bool includeInHeatmap = true) =>
-            "### Course id\n\n" + courseId + "\n\n### Run file\n\n```json\n" + voyageJson + "\n```\n\n### Heatmap\n\n" +
+            "Submission: enter-race\n\n### Course id\n\n" + courseId + "\n\n### Run file\n\n```json\n" + voyageJson + "\n```\n\n### Heatmap\n\n" +
             (includeInHeatmap ? "- [X] Also count this run towards the world's heatmap\n" : "- [ ] Also count this run towards the world's heatmap\n");
 
         /// <summary>Formats a <c>share-voyage</c> GitHub Issue body matching <c>submit.mjs</c>'s <c>formFields</c>.</summary>
         public static string ShareVoyageIssueBody(string voyageJson) =>
-            "### Route file\n\n```json\n" + voyageJson + "\n```\n\n### World (for older recordings)\n\nFrom the route file (default)\n\n### Scrambled Seas world (optional)\n\n_No response_\n";
+            "Submission: share-voyage\n\n### Route file\n\n```json\n" + voyageJson + "\n```\n\n### World (for older recordings)\n\nFrom the route file (default)\n\n### Scrambled Seas world (optional)\n\n_No response_\n";
 
         /// <summary>
         /// Formats a <c>feature-world</c> GitHub Issue body matching <c>submit.mjs</c>'s <c>worldFromXml</c> so an
@@ -521,7 +542,7 @@ namespace VoyageRecorder
                 "<ScrambledSeasSaveContainer><worldScramblerSeed>{0}</worldScramblerSeed><islandSpread>{1}</islandSpread><minArchipelagoSeparation>{2}</minArchipelagoSeparation><minIslandSeparation>{3}</minIslandSeparation><worldLonMin>{4}</worldLonMin><worldLonMax>{5}</worldLonMax><worldLatMin>{6}</worldLatMin><worldLatMax>{7}</worldLatMax><borderExpander>{8}</borderExpander><version>{9}</version></ScrambledSeasSaveContainer>",
                 seed.Value, spread.Value, arch.Value, isl.Value, lonMin.Value, lonMax.Value, latMin.Value, latMax.Value, border.Value, ver.Value);
             string desc = string.IsNullOrWhiteSpace(description) ? "_No response_" : description.Trim();
-            return "### Name\n\n" + TrimMax(worldName, 80) + "\n\n### Description\n\n" + desc + "\n\n### World\n\n```xml\n" + xml + "\n```\n";
+            return "Submission: feature-world\n\n### Name\n\n" + TrimMax(worldName, 80) + "\n\n### Description\n\n" + desc + "\n\n### World\n\n```xml\n" + xml + "\n```\n";
         }
 
         public static string EnterRaceFormUrl(string courseId) =>
@@ -531,7 +552,7 @@ namespace VoyageRecorder
             "https://github.com/" + RepoOwner + "/" + RepoName + "/issues/new?template=share-voyage.yml";
 
         public static string CreateCourseIssueBody(string courseJson) =>
-            "### Race\n\n```json\n" + courseJson + "\n```\n";
+            "Submission: create-course\n\n### Race\n\n```json\n" + courseJson + "\n```\n";
 
         public static string CreateCourseFormUrl() =>
             "https://github.com/" + RepoOwner + "/" + RepoName + "/issues/new?template=create-course.yml";

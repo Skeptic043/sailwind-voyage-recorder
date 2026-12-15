@@ -16,8 +16,9 @@ namespace VoyageRecorder
     /// </summary>
     internal sealed class ChartroomClient
     {
-        // Public OAuth App Client ID for GitHub Device Flow (no client secret is used or shipped).
-        public const string DefaultGitHubClientId = "Ov23liI5k4GF3XkKC7PH";
+        // Public GitHub App Client ID for Device Flow (scoped only to Issues on sailwind-chartroom-voyages;
+        // no client secret is used or shipped).
+        public const string DefaultGitHubClientId = "Iv23lisbZY6MGnd2m4j6";
 
         private const string UserAgent = "Sailwind-VoyageRecorder/" + Plugin.Version;
 
@@ -149,14 +150,15 @@ namespace VoyageRecorder
                 yield break;
             }
 
+            // GitHub Apps derive permissions from the App's own fine-grained settings (Issues: write on one repo),
+            // never classic OAuth scopes like public_repo.
             string payload = SimpleJson.Stringify(new Dictionary<string, object>
             {
-                ["client_id"] = clientId.Trim(),
-                ["scope"] = "public_repo"
+                ["client_id"] = clientId.Trim()
             });
 
             string raw = null, err = null;
-            yield return HttpPostJson("https://github.com/login/device/code", payload, null, (t, e) => { raw = t; err = e; });
+            yield return HttpPostJson("https://github.com/login/device/code", payload, null, (t, e, _) => { raw = t; err = e; });
             if (err != null) { onFinished(null, err); yield break; }
 
             DeviceCodeInfo info;
@@ -165,7 +167,7 @@ namespace VoyageRecorder
                 var obj = SimpleJson.ParseObject(raw);
                 string deviceCode = obj?.Str("device_code");
                 string userCode = obj?.Str("user_code");
-                string verifyUri = obj?.Str("verification_uri", "https://github.com/login/device");
+                string verifyUri = SafeGitHubVerifyUri(obj?.Str("verification_uri"));
                 if (string.IsNullOrEmpty(deviceCode) || string.IsNullOrEmpty(userCode))
                 {
                     onFinished(null, obj?.Str("error_description") ?? "GitHub did not return a device code.");
@@ -196,7 +198,7 @@ namespace VoyageRecorder
                     ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code"
                 });
                 string pollRaw = null, pollErr = null;
-                yield return HttpPostJson("https://github.com/login/oauth/access_token", pollPayload, null, (t, e) => { pollRaw = t; pollErr = e; });
+                yield return HttpPostJson("https://github.com/login/oauth/access_token", pollPayload, null, (t, e, _) => { pollRaw = t; pollErr = e; });
                 if (pollErr != null) { onFinished(null, pollErr); yield break; }
 
                 var obj = SafeParse(pollRaw);
@@ -232,7 +234,7 @@ namespace VoyageRecorder
             catch { /* ignore cleanup failure */ }
         }
 
-        public IEnumerator SubmitIssue(string title, string body, string label, Action<SubmitResult> done)
+        public IEnumerator SubmitIssue(string title, string body, Action<SubmitResult> done)
         {
             if (string.IsNullOrEmpty(accessToken))
             {
@@ -245,14 +247,22 @@ namespace VoyageRecorder
                 yield break;
             }
             string url = "https://api.github.com/repos/" + VoyageExport.RepoOwner + "/" + VoyageExport.RepoName + "/issues";
+            // Labels are omitted here because GitHub ignores them for non-collaborators; the workflow reads the
+            // top-line "Submission: <kind>" header in the body and applies the label itself.
             string payload = SimpleJson.Stringify(new Dictionary<string, object>
             {
                 ["title"] = title,
-                ["body"] = body,
-                ["labels"] = new List<object> { label }
+                ["body"] = body
             });
             string raw = null, err = null;
-            yield return HttpPostJson(url, payload, accessToken, (t, e) => { raw = t; err = e; });
+            long statusCode = 0;
+            yield return HttpPostJson(url, payload, accessToken, (t, e, code) => { raw = t; err = e; statusCode = code; });
+            if (statusCode == 401)
+            {
+                SignOut();
+                done(new SubmitResult { Ok = false, Error = "GitHub sign-in expired or was revoked. Please sign in again." });
+                yield break;
+            }
             if (err != null) { done(new SubmitResult { Ok = false, Error = err }); yield break; }
             var obj = SafeParse(raw);
             string htmlUrl = obj?.Str("html_url");
@@ -260,6 +270,13 @@ namespace VoyageRecorder
                 done(new SubmitResult { Ok = false, Error = obj?.Str("message") ?? "GitHub did not accept the submission." });
             else
                 done(new SubmitResult { Ok = true, IssueUrl = htmlUrl });
+        }
+
+        private static string SafeGitHubVerifyUri(string uri)
+        {
+            const string fallback = "https://github.com/login/device";
+            if (string.IsNullOrWhiteSpace(uri)) return fallback;
+            return uri.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ? uri.Trim() : fallback;
         }
 
         private IEnumerator HttpGet(string url, string bearerToken, Action<string, string> done)
@@ -287,7 +304,7 @@ namespace VoyageRecorder
             }
         }
 
-        private IEnumerator HttpPostJson(string url, string jsonBody, string bearerToken, Action<string, string> done)
+        private IEnumerator HttpPostJson(string url, string jsonBody, string bearerToken, Action<string, string, long> done)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(jsonBody);
             using (var req = new UnityWebRequest(url, UnityWebRequest.kHttpVerbPOST))
@@ -307,11 +324,11 @@ namespace VoyageRecorder
                 {
                     string body = req.downloadHandler?.text;
                     string msg = SafeParse(body)?.Str("message") ?? req.error ?? ("HTTP " + req.responseCode);
-                    done(null, msg);
+                    done(null, msg, req.responseCode);
                 }
                 else
                 {
-                    done(req.downloadHandler?.text ?? "", null);
+                    done(req.downloadHandler?.text ?? "", null, req.responseCode);
                 }
             }
         }

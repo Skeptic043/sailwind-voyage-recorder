@@ -44,7 +44,7 @@ namespace VoyageRecorder
             check(parsed.Points.Count == 5, "parsed log skips undone race-start and keeps 5 positions");
             check(parsed.Visits.Count == 1, "parsed log keeps port visit");
 
-            var raceExport = VoyageExport.BuildVoyageJson(parsed, "0.3.7", raceStretchOnly: true, name: "Sprint");
+            var raceExport = VoyageExport.BuildVoyageJson(parsed, "0.3.7", raceStretchOnly: true, name: "Sprint", includePlugins: true, includeUtc: true);
             check(raceExport.HasRaceMarkers && raceExport.PointCount == 3, "race stretch slices from active race-start to race-finish");
             check(raceExport.WorldKey == "vanilla", "exported race carries vanilla world key");
 
@@ -52,8 +52,15 @@ namespace VoyageRecorder
             check(doc.GetProperty("format").GetString() == "sailwind-voyage" && doc.GetProperty("version").GetInt32() == 1,
                 "exported voyage has sailwind-voyage v1 header");
             check(doc.GetProperty("points").GetArrayLength() == 3, "exported voyage json has 3 points");
+            check(doc.GetProperty("points")[0].GetProperty("utc").GetDouble() == 0.0, "race export shifts utc to start at 0");
+            check(doc.TryGetProperty("plugins", out _), "race export includes plugins");
             check(doc.GetProperty("visits").GetArrayLength() == 1, "exported voyage json includes in-range port visit");
             check(doc.GetProperty("game").GetString() == VoyageExport.HashGameId("game-a"), "exported voyage hashes game id");
+
+            var plainExport = VoyageExport.BuildVoyageJson(parsed, "0.3.7", raceStretchOnly: false, name: "Cruise");
+            var plainDoc = JsonDocument.Parse(plainExport.Json).RootElement;
+            check(!plainDoc.TryGetProperty("plugins", out _), "plain voyage export omits plugins");
+            check(!plainDoc.GetProperty("points")[0].TryGetProperty("utc", out _), "plain voyage export omits wall-clock utc");
 
             string terraSession = "{\"type\":\"session\",\"day\":1,\"hour\":6,\"game\":\"game-t\",\"world\":{\"kind\":\"vanilla\"},\"terraIncognita\":{\"seed\":7,\"islands\":[{\"id\":\"terra incognita Atoll (route) #1\",\"prefab\":\"atoll_17\",\"yaw\":0,\"lat\":30,\"lon\":-2}]}}\n";
             string terraPoints = "{\"type\":\"position\",\"day\":1,\"hour\":6,\"lat\":30,\"lon\":-2}\n{\"type\":\"position\",\"day\":1,\"hour\":7,\"lat\":30.1,\"lon\":-2}\n";
@@ -65,10 +72,15 @@ namespace VoyageRecorder
             var nextDoc = JsonDocument.Parse(VoyageExport.BuildVoyageJson(VoyageExport.ParseJsonl(terraSession + terraPoints + nextGame + terraPoints), "0.4.6", raceStretchOnly: false).Json).RootElement;
             check(!nextDoc.TryGetProperty("terraIncognita", out _), "a later game without Terra Incognita doesn't carry an earlier game's islands");
 
-            // 4. Issue body formatting matches submit.mjs expectations
+            // 4. Issue body formatting matches submit.mjs expectations (including top-line Submission header)
             string issueBody = VoyageExport.EnterRaceIssueBody("alankh-tour", raceExport.Json, true);
-            check(issueBody.Contains("### Course id\n\nalankh-tour") && issueBody.Contains("### Run file\n\n```json\n"),
-                "enter-race issue body matches GitHub form field structure");
+            check(issueBody.StartsWith("Submission: enter-race\n\n", StringComparison.Ordinal) &&
+                issueBody.Contains("### Course id\n\nalankh-tour") && issueBody.Contains("### Run file\n\n```json\n"),
+                "enter-race issue body has top-line header and GitHub form field structure");
+            check(VoyageExport.ShareVoyageIssueBody(plainExport.Json).StartsWith("Submission: share-voyage\n\n", StringComparison.Ordinal),
+                "share-voyage issue body has top-line header");
+            check(VoyageExport.CreateCourseIssueBody("{}").StartsWith("Submission: create-course\n\n", StringComparison.Ordinal),
+                "create-course issue body has top-line header");
 
             // 5. Course board parsing & RaceTracker (ordered + unordered)
             string boardJson = "{\"course\":{\"id\":\"test-tour\",\"name\":\"Test Tour\",\"author\":\"Skeptic043\",\"world\":\"vanilla\",\"start\":{\"island\":\"alankh/gold_rock_city\"},\"checkpoints\":[{\"island\":\"alankh/alnilem\"},{\"name\":\"Mid Buoy\",\"lat\":31.0,\"lon\":-5.0,\"radiusNm\":5}],\"order\":\"ordered\",\"finish\":{\"island\":\"alankh/gold_rock_city\"},\"rules\":{\"sortBy\":\"game\"}},\"runs\":[{\"rank\":1,\"submitter\":\"Alice\",\"gameHours\":4.5,\"boat\":\"Dhow\"}],\"heatmap\":{\"levels\":[{\"cellDegrees\":0.2,\"max\":3,\"cells\":{\"155,-25\":2,\"156,-27\":3}}]}}";

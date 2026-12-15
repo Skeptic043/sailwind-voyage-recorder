@@ -436,7 +436,7 @@ namespace VoyageRecorder
                 int fromIdx = 0;
                 int toIdx = Math.Max(0, anchors.Count - 1);
                 var exported = VoyageExport.BuildVoyageJson(log, Plugin.Version, raceStretchOnly: false, name: "Voyage", includeMarks: true,
-                    fromIndex: anchors[fromIdx].PointIndex, toIndex: anchors[toIdx].PointIndex);
+                    fromIndex: anchors[fromIdx].PointIndex, toIndex: anchors[toIdx].PointIndex, includePlugins: false, includeUtc: false);
                 bool isScrambled = exported.World != null && exported.World.Str("kind") == "scrambled";
                 bool createsNewWorld = isScrambled && !plugin.SiteClient.IsWorldPublished(exported.WorldKey);
                 pendingPublish = new PendingPublish
@@ -552,7 +552,8 @@ namespace VoyageRecorder
             try
             {
                 pendingPublish.Export = VoyageExport.BuildVoyageJson(pendingPublish.Log, Plugin.Version, raceStretchOnly: false,
-                    name: pendingPublish.VoyageName ?? "", includeMarks: true, fromIndex: fromPt, toIndex: toPt);
+                    name: pendingPublish.VoyageName ?? "", includeMarks: true, fromIndex: fromPt, toIndex: toPt,
+                    includePlugins: pendingPublish.IsRaceRun, includeUtc: pendingPublish.IsRaceRun);
                 pendingPublish.RaceCheck = pendingPublish.IsRaceRun && pendingPublish.Course != null
                     ? VoyageExport.ValidateRaceRun(pendingPublish.Log, pendingPublish.Course, fromPt, toPt)
                     : null;
@@ -735,10 +736,10 @@ namespace VoyageRecorder
         private IEnumerator SubmitCourseRoutine(string raceName, string worldName, string worldIssueBody, string title, string body, string fallbackUrl, string savedPath)
         {
             if (!string.IsNullOrEmpty(worldIssueBody))
-                yield return plugin.SiteClient.SubmitIssue("Publish world: " + worldName, worldIssueBody, "feature-world", _ => { });
+                yield return plugin.SiteClient.SubmitIssue("Publish world: " + worldName, worldIssueBody, _ => { });
 
             ChartroomClient.SubmitResult result = null;
-            yield return plugin.SiteClient.SubmitIssue(title, body, "create-course", r => result = r);
+            yield return plugin.SiteClient.SubmitIssue(title, body, r => result = r);
             busy = false;
             if (result != null && result.Ok)
             {
@@ -803,7 +804,6 @@ namespace VoyageRecorder
                 ? VoyageExport.EnterRaceIssueBody(job.CourseId, exported.Json, includeInHeatmap: true)
                 : VoyageExport.ShareVoyageIssueBody(exported.Json);
             string title = job.IsRaceRun ? ("Enter race: " + job.CourseName) : chosenVoyageName;
-            string label = job.IsRaceRun ? "enter-race" : "share-voyage";
             string fallbackUrl = job.IsRaceRun ? VoyageExport.EnterRaceFormUrl(job.CourseId) : VoyageExport.ShareVoyageFormUrl();
             bool canDirect = plugin.SiteClient.IsSignedIn && body.Length <= VoyageExport.MaxInlineIssueBytes;
 
@@ -817,7 +817,7 @@ namespace VoyageRecorder
                 busy = true;
                 statusMessage = "";
                 Refresh();
-                StartCoroutine(SubmitRoutine(job, chosenVoyageName, chosenWorldName, worldIssueBody, title, body, label, fallbackUrl, savedPath));
+                StartCoroutine(SubmitRoutine(job, chosenVoyageName, chosenWorldName, worldIssueBody, title, body, fallbackUrl, savedPath));
             }
             else
             {
@@ -831,13 +831,13 @@ namespace VoyageRecorder
         }
 
         private IEnumerator SubmitRoutine(PendingPublish job, string chosenVoyageName, string chosenWorldName, string worldIssueBody,
-            string title, string body, string label, string fallbackUrl, string savedPath)
+            string title, string body, string fallbackUrl, string savedPath)
         {
             if (!string.IsNullOrEmpty(worldIssueBody))
-                yield return plugin.SiteClient.SubmitIssue("Publish world: " + chosenWorldName, worldIssueBody, "feature-world", _ => { });
+                yield return plugin.SiteClient.SubmitIssue("Publish world: " + chosenWorldName, worldIssueBody, _ => { });
 
             ChartroomClient.SubmitResult result = null;
-            yield return plugin.SiteClient.SubmitIssue(title, body, label, r => result = r);
+            yield return plugin.SiteClient.SubmitIssue(title, body, r => result = r);
             busy = false;
             if (result != null && result.Ok)
             {
@@ -1351,8 +1351,8 @@ namespace VoyageRecorder
                 subtitleText.text = "Sign in to upload races and voyages in-game";
                 accountBodyText.gameObject.SetActive(true);
                 accountBodyText.text = plugin.SiteClient.IsSignedIn
-                    ? "Signed in as @" + plugin.SiteClient.SignedInUser + ".\n\nYour token is stored locally encrypted with Windows DPAPI.\nRace runs and voyages upload in one click after confirmation."
-                    : "Not signed in.\n\nLink your GitHub account once via Device Flow for 1-click\nin-game uploads, or stay signed out to use the browser form.";
+                    ? "Signed in as @" + plugin.SiteClient.SignedInUser + ".\n\nOnly Chartroom Voyages issue submissions are permitted\n(no access to your own repos). Stored locally with DPAPI."
+                    : "Not signed in.\n\nLink GitHub once for 1-click uploads (only opens issues on\nChartroom Voyages; no access to your repos), or use browser.";
 
                 SetVisible(accountActionBtn, true);
                 SetText(accountActionBtn, plugin.SiteClient.IsSignedIn ? "Sign Out" : "Sign In with GitHub", Ink);
