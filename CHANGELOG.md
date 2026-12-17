@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+### New
+- Recordings note the game clock speed so Chartroom places missions correctly with the [TimeScale](https://github.com/NANDbrew/TimeScale) mod (thank you Dixit on Discord for the report)
+
 ## 0.5.0
 
 ### Changed

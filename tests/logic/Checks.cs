@@ -176,6 +176,12 @@ namespace VoyageRecorder
                 && heading.GetProperty("heading").GetDouble() == 22.5 && heading.GetProperty("points").GetInt32() == 16
                 && heading.GetProperty("miles").GetInt32() == 214, "heading mission line");
             Check(!heading.TryGetProperty("approxLat", out _), "a heading mission has no coordinates");
+            var slowClock = Parse(LogFormat.Mission(new MissionHint { Origin = "A", Destination = "B", Heading = 90, Points = 16, Miles = 70, Clock = 50 }));
+            Check(slowClock.GetProperty("miles").GetInt32() == 70 && slowClock.GetProperty("clock").GetDouble() == 50,
+                "a mission's miles carry the game clock they were read at");
+            Check(Parse(LogFormat.Session(1, 6, "g", clock: 50)).GetProperty("clock").GetDouble() == 50, "a session carries the game clock");
+            Check(!Parse(LogFormat.Session(1, 6, "g")).TryGetProperty("clock", out _), "an unknown clock is left out of the session");
+            Check(Discoveries.ClockPercent() == 100, "the normal game clock does not read as 100%");
             var coords = Parse(LogFormat.Mission(new MissionHint { Origin = "A", Destination = "B", ApproxLat = 31.5, ApproxLon = -3, Decimals = 1 }));
             Check(coords.GetProperty("approxLat").GetDouble() == 31.5 && coords.GetProperty("decimals").GetInt32() == 1
                 && !coords.TryGetProperty("heading", out _) && !coords.TryGetProperty("miles", out _), "coordinates mission line without a shown distance");

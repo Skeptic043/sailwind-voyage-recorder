@@ -72,7 +72,10 @@ namespace VoyageRecorder
             }
             // The distance as the mission screen shows it, in miles.
             if (!ScrambledSeas.HidesDistance)
+            {
                 hint.Miles = Mathf.RoundToInt(mission.distance * 100f / (0.514444f / Sun.sun.initialTimescale));
+                hint.Clock = ClockPercent();
+            }
             return hint;
         }
 

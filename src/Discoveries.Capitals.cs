@@ -6,6 +6,13 @@ namespace VoyageRecorder
 {
     internal static partial class Discoveries
     {
+        /// <summary>
+        /// The game clock as a percentage of normal: Sailwind runs at 0.008 and the TimeScale mod sets its own
+        /// percentage of that. The mission screen's miles shrink with it, so Chartroom needs it to place them.
+        /// </summary>
+        public static double? ClockPercent() =>
+            Sun.sun != null && Sun.sun.initialTimescale > 0f ? Math.Round(Sun.sun.initialTimescale / 0.008 * 100, 2) : (double?)null;
+
         // Each capital's island, and the islands without a port in its region with the names Chartroom gives them,
         // with the secret ones, which Saffron joins although it has a port. Bone Isle is in Scrambled Seas' default
         // Aestrin region. Fire Fish Town's region has no landable one.
@@ -40,7 +47,8 @@ namespace VoyageRecorder
                     Day = day, Hour = hour, Source = "capital",
                     Origin = port.GetPortName(), OriginIsland = capital, OriginLat = originGlobe.z, OriginLon = originGlobe.x,
                     Destination = name, DestinationIsland = number,
-                    Miles = (int)Math.Round(Vector3.Distance(port.transform.position, island.position) * Sun.sun.initialTimescale / 0.514444)
+                    Miles = (int)Math.Round(Vector3.Distance(port.transform.position, island.position) * Sun.sun.initialTimescale / 0.514444),
+                    Clock = ClockPercent()
                 };
                 if (kind == "Coords")
                 {

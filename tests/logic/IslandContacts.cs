@@ -330,7 +330,7 @@ internal sealed class PickupableBoatMooringRope : Component
 }
 
 internal sealed class GPButtonDockMooring : Component { public SpringJoint spring; }
-internal sealed class Sun { public static Sun sun = new Sun(); public double globalTime = 6; public float initialTimescale = 1; }
+internal sealed class Sun { public static Sun sun = new Sun(); public double globalTime = 6; public float initialTimescale = 0.008f; }
 internal sealed class RecoveryPort { public Port parentPort; }
 
 internal static class Recovery

@@ -17,7 +17,7 @@ namespace VoyageRecorder
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.5.0";
+        public const string Version = "0.5.1";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -647,7 +647,7 @@ namespace VoyageRecorder
                 text += LogFormat.Header(Version, SaveSlots.currentSlot);
             }
             if (sidecarSessionPending) text += LogFormat.Session(day, hour, GameId, Optional(Discoveries.World, "the world"), Optional(Discoveries.Plugins, "the loaded mods"), Keys,
-                Optional(Discoveries.Climate, "Climate's settings"), Optional(Discoveries.TerraIncognita, "Terra Incognita's islands"));
+                Optional(Discoveries.Climate, "Climate's settings"), Optional(Discoveries.TerraIncognita, "Terra Incognita's islands"), Discoveries.ClockPercent());
             text += line;
             File.AppendAllText(path, text);
             sidecarSessionPending = false;
@@ -664,7 +664,7 @@ namespace VoyageRecorder
                 text += LogFormat.Header(Version, SaveSlots.currentSlot);
             }
             if (sessionPending) text += LogFormat.Session(day, hour, GameId, Optional(Discoveries.World, "the world"), Optional(Discoveries.Plugins, "the loaded mods"), Keys,
-                Optional(Discoveries.Climate, "Climate's settings"), Optional(Discoveries.TerraIncognita, "Terra Incognita's islands"));
+                Optional(Discoveries.Climate, "Climate's settings"), Optional(Discoveries.TerraIncognita, "Terra Incognita's islands"), Discoveries.ClockPercent());
             text += line;
             // Opened, appended and closed each time, so Chartroom can read while the game writes.
             File.AppendAllText(path, text);

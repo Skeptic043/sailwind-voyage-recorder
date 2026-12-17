@@ -37,6 +37,7 @@ From 0.2.0, the session line also describes the world, the loaded mods and Voyag
 | Field | Meaning |
 | --- | --- |
 | `world` | `{"kind":"vanilla"}` when Scrambled Seas is absent or turned off for this game. A Scrambled Seas world contains the settings stored in its save (`seed` and the other fields from the Scrambled Seas save file), `scrambler` (its world format version), `scrambledSeas` (the mod's version), and `layout`, a 16-digit fingerprint of the island positions it produced. Sessions with the same `layout` use the same map. This field is left out when the Scrambled Seas save cannot be read. |
+| `clock` | From 0.5.1: the game clock as a percentage of normal, 100 unless a mod such as TimeScale changes it. Sailwind's miles are what a 1 knot boat covers in a game hour, so a slower clock makes them shorter: at 50% a chart degree is 70 miles instead of 140. Left out when the clock can't be read. |
 | `islandOffsets` | From 0.4.7, in a Scrambled Seas world: how far it moved each of the game's islands, in metres, as east and north pairs in island-number order from island 1 (`[east1, north1, east2, north2, …]`). An island it didn't move has `0,0`. A chart degree is 9000 metres. |
 | `terraIncognita` | From 0.4.7, when Terra Incognita has built its islands: `seed`, the island seed its save keeps (left out when it can't be read), `version`, the mod's version, and `islands`, every island it built, each with `id` (the island root name), `name`, `prefab` and `yaw` (as on a `terra-incognita` landfall, left out when the terrain doesn't identify the variant), and `lat` and `lon` of the island root. |
 | `plugins` | Every loaded BepInEx plugin, identified by `guid`, `name` and `version` and sorted by `guid`. |
@@ -170,6 +171,7 @@ Gold Rock City adds Eleann Island and Saffron, and Fort Aestrin adds Bone Isle.
 | `heading`, `points` | no | The direction shown, in degrees, on a compass of `points` directions. |
 | `approxLat`, `approxLon`, `decimals` | no | The coordinates shown, rounded to `decimals` places. |
 | `miles` | no | The distance shown, in miles, which equal a chart's nautical miles. Left out when Scrambled Seas hides it. |
+| `clock` | no | From 0.5.1, with `miles`: the game clock as a percentage of normal when the distance was read, as on the session line. The miles follow the clock, so at 50% there are 70 to a degree. |
 
 ### fix
 

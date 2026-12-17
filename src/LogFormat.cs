@@ -177,6 +177,8 @@ namespace VoyageRecorder
         public double? ApproxLon;
         public int? Decimals;
         public int? Miles;
+        // The game clock as a percentage of normal when the miles were read: they shrink with a slower clock.
+        public double? Clock;
         // "capital" for a hint toward an island without a port, written on arriving at its region's capital.
         public string Source;
     }
@@ -212,9 +214,9 @@ namespace VoyageRecorder
         public static string Header(string modVersion, int slot) =>
             new Line("header").Text("format", Format).Int("version", Version).Text("mod", modVersion).Int("slot", slot).End();
 
-        public static string Session(int day, double hour, string game, WorldInfo world = null, IList<LoadedPlugin> plugins = null, RecorderKeys? keys = null, ClimateInfo climate = null, TerraInfo terra = null)
+        public static string Session(int day, double hour, string game, WorldInfo world = null, IList<LoadedPlugin> plugins = null, RecorderKeys? keys = null, ClimateInfo climate = null, TerraInfo terra = null, double? clock = null)
         {
-            var line = new Line("session").Int("day", day).Number("hour", hour, 4).Text("game", game);
+            var line = new Line("session").Int("day", day).Number("hour", hour, 4).Text("game", game).Number("clock", clock, 2);
             if (keys.HasValue) line.Object("keys", Keys(keys.Value));
             if (world != null) line.Object("world", World(world));
             if (world?.IslandOffsets != null) line.Numbers("islandOffsets", world.IslandOffsets, 1);
@@ -352,7 +354,7 @@ namespace VoyageRecorder
                 .Text("destination", mission.Destination).Int("destinationIsland", mission.DestinationIsland)
                 .Number("heading", mission.Heading, 4).Int("points", mission.Points)
                 .Number("approxLat", mission.ApproxLat, 6).Number("approxLon", mission.ApproxLon, 6).Int("decimals", mission.Decimals)
-                .Int("miles", mission.Miles).End();
+                .Int("miles", mission.Miles).Number("clock", mission.Clock, 2).End();
 
         /// <summary>
         /// A short fingerprint of an island layout: FNV-1a over every offset rounded to whole metres, as 16 hex

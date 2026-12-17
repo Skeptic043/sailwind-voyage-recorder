@@ -35,7 +35,7 @@ Settings can be changed after the first launch in `BepInEx/config/com.skeptic043
 | `Start recording on load` | `false` | Start recording automatically when you load a save or start a new game. |
 | `Recording message on load` | `true` | Show the `Recording` message when `Start recording on load` starts recording. |
 | `Recording area` | `Anywhere` | `AboardOnly` limits automatic readings to when you're aboard a ship. `AshoreOnly` limits automatic readings to when you're ashore. |
-| `Navigator fixes` | `false` | Record only your Virtual Crew navigator's position readings, and how far off they could be. This turns off your usual position readings on your live chart along with the Location key, manual race markers, and notes. Ports, landfalls, and a hidden track for Chartroom Voyages exports and race submissions are still recorded. |
+| `Navigator fixes` | `false` | Record your Virtual Crew navigator's position readings, and how far off they could be, in place of your automatic position readings on your live chart. Location marks, race markers, notes, ports and landfalls are still recorded, along with a hidden track for Chartroom Voyages exports and race submissions. |
 | `Sleep and wake readings` | `true` | Mark your position when you fall asleep and when you wake up. |
 | `Record during sleep` | `false` | Keep track of your position while you sleep. |
 | `Boat` | `true` | Note which boat you are aboard. |
