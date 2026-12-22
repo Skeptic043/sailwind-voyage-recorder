@@ -72,6 +72,37 @@ namespace VoyageRecorder
             var nextDoc = JsonDocument.Parse(VoyageExport.BuildVoyageJson(VoyageExport.ParseJsonl(terraSession + terraPoints + nextGame + terraPoints), "0.4.6", raceStretchOnly: false).Json).RootElement;
             check(!nextDoc.TryGetProperty("terraIncognita", out _), "a later game without Terra Incognita doesn't carry an earlier game's islands");
 
+            var fixesOnly = VoyageExport.ParseJsonl("{\"type\":\"session\",\"day\":1,\"hour\":6,\"game\":\"game-t\"}\n" + terraPoints);
+            check(VoyageExport.MergeSidecarLog(VoyageExport.ParseJsonl(terraSession), fixesOnly).TerraIncognita != null,
+                "merging the Navigator fixes track keeps the Terra Incognita islands");
+
+            // A log read as it grows gives the same as reading it whole.
+            string growing = System.IO.Path.GetTempFileName();
+            try
+            {
+                var cache = new LogCache();
+                string mark = "{\"type\":\"position\",\"day\":1,\"hour\":8,\"lat\":30.2,\"lon\":-2,\"event\":\"mark\",\"id\":\"m1\"}\n";
+                string whole = "";
+                foreach (string added in new[] { terraSession + terraPoints, mark, "", nextGame.Replace("game-u", "game-t") + terraPoints, "{\"type\":\"undo\",\"id\":\"m1\"}\n",
+                    "{\"type\":\"position\",\"day\":2,\"ho", "ur\":7,\"lat\":31,\"lon\":-2}\n", mark.Replace("m1", "m2").TrimEnd('\n'), "\n" + terraPoints, nextGame + terraPoints })
+                {
+                    System.IO.File.AppendAllText(growing, added);
+                    whole += added;
+                    check(Same(cache.Read(growing), VoyageExport.ParseJsonl(whole)), "a growing log reads the same as the whole log");
+                }
+                cache.Read(growing).Points.Clear();
+                check(Same(cache.Read(growing), VoyageExport.ParseJsonl(whole)), "changing a log that was read doesn't change the next read");
+                System.IO.File.WriteAllText(growing, terraSession + terraPoints);
+                check(Same(cache.Read(growing), VoyageExport.ParseJsonl(terraSession + terraPoints)), "a log that was cut down is read again");
+            }
+            finally { System.IO.File.Delete(growing); }
+
+            foreach (string number in new[] { "0", "-0", "-0.5", "7", "31.1055", "-4.8672001", "0.1", "0.000123", "123456789012345", "1234567890.12345", "12345678901.123456", "1234567890123456789", "1e3", "-2.5E-3", "0.30000000000000004" })
+                check(BitConverter.DoubleToInt64Bits((double)SimpleJson.Parse(number)) == BitConverter.DoubleToInt64Bits(double.Parse(number, System.Globalization.CultureInfo.InvariantCulture)),
+                    "JSON number " + number + " reads exactly");
+            check((string)SimpleJson.Parse("\"plain \u00e9\"") == "plain \u00e9" && (string)SimpleJson.Parse("\"a\\\"b\\n\\u0041\"") == "a\"b\nA" && (string)SimpleJson.Parse("\"\"") == "",
+                "JSON strings read with and without escapes");
+
             // 4. Issue body formatting matches submit.mjs expectations (including top-line Submission header)
             string issueBody = VoyageExport.EnterRaceIssueBody("alankh-tour", raceExport.Json, true);
             check(issueBody.StartsWith("Submission: enter-race\n\n", StringComparison.Ordinal) &&
@@ -96,6 +127,23 @@ namespace VoyageRecorder
             var u2 = tracker.Update(31.25, -4.8672, 10.5);
             check(u2.Kind == RaceTracker.RaceEventKind.Started && u2.MarkerEvent == "race-start" && tracker.Started,
                 "leaving start island auto-triggers race-start");
+            // Quitting and loading the save goes on from here; the original tracker carries on below.
+            var loaded = new RaceTracker();
+            check(loaded.Restore(tracker.Save(recording: true)) && loaded.Active && loaded.Started && loaded.StartGameHours == 10.5 && loaded.Course.Name == "Test Tour",
+                "a started race continues from the save");
+            loaded.Update(31.2386, -5.441, 12.0, arrivedIsland: 2);
+            var loadedAgain = new RaceTracker();
+            check(!loadedAgain.Restore(loaded.Save(recording: false)) && loadedAgain.ReachedCount == 1 && loadedAgain.IsCheckpointReached(0),
+                "a saved race keeps its checkpoints, and that it wasn't being recorded");
+            loadedAgain.Update(31.01, -5.0, 13.0);
+            check(loadedAgain.Update(31.1055, -4.8672, 14.5, arrivedIsland: 1).Kind == RaceTracker.RaceEventKind.Finished && loadedAgain.Save(recording: true) == null,
+                "a continued race finishes, and a finished one isn't saved");
+            var waiting = new RaceTracker();
+            waiting.Select(board);
+            waiting.Update(31.1055, -4.8672, 10.0);
+            var waitingLoaded = new RaceTracker();
+            waitingLoaded.Restore(waiting.Save(recording: true));
+            check(waitingLoaded.Update(31.25, -4.8672, 10.5).Kind == RaceTracker.RaceEventKind.Started, "a race saved at its start begins when the player leaves");
             // Out-of-order buoy does not trigger checkpoint 2 before checkpoint 1
             var uOutOfOrder = tracker.Update(31.0, -5.0, 11.0);
             check(uOutOfOrder.Kind == RaceTracker.RaceEventKind.None, "ordered race ignores second checkpoint before first");
@@ -264,6 +312,12 @@ namespace VoyageRecorder
                 "ParseJsonl tracks visited island numbers from port visits");
             check(selImg.Length == 120 * 80 * 4 && draftImg.Length == 120 * 80 * 4,
                 "RenderTrackSelection and RenderDraftCourse render valid RGBA32 previews with coastline polygons");
+        }
+
+        private static bool Same(VoyageExport.ParsedLog a, VoyageExport.ParsedLog b)
+        {
+            var options = new JsonSerializerOptions { IncludeFields = true };
+            return JsonSerializer.Serialize(a, options) == JsonSerializer.Serialize(b, options);
         }
     }
 }

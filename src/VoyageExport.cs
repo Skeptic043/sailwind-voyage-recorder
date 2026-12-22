@@ -63,6 +63,15 @@ namespace VoyageRecorder
             public readonly List<ParsedPoint> Points = new List<ParsedPoint>();
             public readonly List<ParsedVisit> Visits = new List<ParsedVisit>();
             public readonly HashSet<int> VisitedIslands = new HashSet<int>();
+
+            public ParsedLog Copy()
+            {
+                var copy = new ParsedLog { GameId = GameId, World = World, Plugins = Plugins, TerraIncognita = TerraIncognita };
+                copy.Points.AddRange(Points);
+                copy.Visits.AddRange(Visits);
+                copy.VisitedIslands.UnionWith(VisitedIslands);
+                return copy;
+            }
         }
 
         internal sealed class ExportResult
@@ -106,118 +115,134 @@ namespace VoyageRecorder
         /// </summary>
         public static ParsedLog ParseJsonl(string jsonl)
         {
-            var result = new ParsedLog();
-            if (string.IsNullOrEmpty(jsonl)) return result;
+            var parser = new LogParser();
+            parser.Append(jsonl);
+            return parser.Log;
+        }
 
-            string currentGame = null;
-            bool nextNewSession = false;
-            var undone = new HashSet<string>(StringComparer.Ordinal);
-            var rawLines = jsonl.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        /// <summary>Reads a log in one or more runs of whole lines.</summary>
+        internal sealed class LogParser
+        {
+            public readonly ParsedLog Log = new ParsedLog();
+            private string currentGame;
+            private bool nextNewSession;
+            private bool started;
 
-            // First pass: collect undone mark ids so they can be skipped cleanly.
-            var parsed = new List<Dictionary<string, object>>(rawLines.Length);
-            foreach (string raw in rawLines)
+            /// <summary>False, having read nothing, when these lines undo a mark and earlier lines were already read.</summary>
+            public bool Append(string jsonl)
             {
-                Dictionary<string, object> obj;
-                try { obj = SimpleJson.ParseObject(raw); }
-                catch { continue; }
-                if (obj == null) continue;
-                string type = obj.Str("type");
-                if (type == "undo")
-                {
-                    string id = obj.Str("id");
-                    if (!string.IsNullOrEmpty(id)) undone.Add(id);
-                    continue;
-                }
-                parsed.Add(obj);
-            }
+                if (string.IsNullOrEmpty(jsonl)) return true;
+                ParsedLog result = Log;
+                var undone = new HashSet<string>(StringComparer.Ordinal);
+                var rawLines = jsonl.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
 
-            foreach (var obj in parsed)
-            {
-                string type = obj.Str("type");
-                if (type == "session")
+                // First pass: collect undone mark ids so they can be skipped cleanly.
+                var parsed = new List<Dictionary<string, object>>(rawLines.Length);
+                foreach (string raw in rawLines)
                 {
-                    string game = obj.Str("game", "");
-                    if (!string.IsNullOrEmpty(game) && !string.IsNullOrEmpty(currentGame) && game != currentGame)
+                    Dictionary<string, object> obj;
+                    try { obj = SimpleJson.ParseObject(raw); }
+                    catch { continue; }
+                    if (obj == null) continue;
+                    string type = obj.Str("type");
+                    if (type == "undo")
                     {
-                        result.Points.Clear();
-                        result.Visits.Clear();
-                        result.VisitedIslands.Clear();
-                        result.TerraIncognita = null;
+                        string id = obj.Str("id");
+                        if (!string.IsNullOrEmpty(id)) undone.Add(id);
+                        continue;
                     }
-                    if (!string.IsNullOrEmpty(game))
+                    parsed.Add(obj);
+                }
+                if (started && undone.Count > 0) return false;
+                started = true;
+
+                foreach (var obj in parsed)
+                {
+                    string type = obj.Str("type");
+                    if (type == "session")
                     {
-                        currentGame = game;
-                        result.GameId = game;
+                        string game = obj.Str("game", "");
+                        if (!string.IsNullOrEmpty(game) && !string.IsNullOrEmpty(currentGame) && game != currentGame)
+                        {
+                            result.Points.Clear();
+                            result.Visits.Clear();
+                            result.VisitedIslands.Clear();
+                            result.TerraIncognita = null;
+                        }
+                        if (!string.IsNullOrEmpty(game))
+                        {
+                            currentGame = game;
+                            result.GameId = game;
+                        }
+                        var world = obj.Obj("world");
+                        if (world != null) result.World = world;
+                        var plugins = obj.Arr("plugins");
+                        if (plugins != null) result.Plugins = plugins;
+                        var terra = obj.Obj("terraIncognita");
+                        if (terra != null) result.TerraIncognita = terra;
+                        nextNewSession = result.Points.Count > 0;
+                        continue;
                     }
-                    var world = obj.Obj("world");
-                    if (world != null) result.World = world;
-                    var plugins = obj.Arr("plugins");
-                    if (plugins != null) result.Plugins = plugins;
-                    var terra = obj.Obj("terraIncognita");
-                    if (terra != null) result.TerraIncognita = terra;
-                    nextNewSession = result.Points.Count > 0;
-                    continue;
-                }
 
-                if (type == "position")
-                {
-                    string id = obj.Str("id");
-                    if (!string.IsNullOrEmpty(id) && undone.Contains(id)) continue;
-                    int? day = obj.Int("day");
-                    double? hour = obj.Num("hour");
-                    double? lat = obj.Num("lat");
-                    double? lon = obj.Num("lon");
-                    if (!day.HasValue || !hour.HasValue || !lat.HasValue || !lon.HasValue) continue;
-                    var point = new ParsedPoint
+                    if (type == "position")
                     {
-                        Id = id,
-                        T = day.Value * 24.0 + hour.Value,
-                        Utc = obj.Num("utc"),
-                        Lat = lat.Value,
-                        Lon = lon.Value,
-                        Knots = obj.Num("knots"),
-                        Course = obj.Num("course"),
-                        WindFrom = obj.Num("windFrom"),
-                        WindKnots = obj.Num("windKnots"),
-                        WindSpeed = obj.Num("windSpeed"),
-                        Boat = obj.Str("boat"),
-                        Hull = obj.Int("hull"),
-                        Event = obj.Str("event"),
-                        NewSession = nextNewSession
-                    };
-                    nextNewSession = false;
-                    result.Points.Add(point);
-                    continue;
-                }
+                        string id = obj.Str("id");
+                        if (!string.IsNullOrEmpty(id) && undone.Contains(id)) continue;
+                        int? day = obj.Int("day");
+                        double? hour = obj.Num("hour");
+                        double? lat = obj.Num("lat");
+                        double? lon = obj.Num("lon");
+                        if (!day.HasValue || !hour.HasValue || !lat.HasValue || !lon.HasValue) continue;
+                        var point = new ParsedPoint
+                        {
+                            Id = id,
+                            T = day.Value * 24.0 + hour.Value,
+                            Utc = obj.Num("utc"),
+                            Lat = lat.Value,
+                            Lon = lon.Value,
+                            Knots = obj.Num("knots"),
+                            Course = obj.Num("course"),
+                            WindFrom = obj.Num("windFrom"),
+                            WindKnots = obj.Num("windKnots"),
+                            WindSpeed = obj.Num("windSpeed"),
+                            Boat = obj.Str("boat"),
+                            Hull = obj.Int("hull"),
+                            Event = obj.Str("event"),
+                            NewSession = nextNewSession
+                        };
+                        nextNewSession = false;
+                        result.Points.Add(point);
+                        continue;
+                    }
 
-                if (type == "port" || type == "depart")
-                {
-                    int? day = obj.Int("day");
-                    double? hour = obj.Num("hour");
-                    string port = obj.Str("port");
-                    if (!day.HasValue || !hour.HasValue || string.IsNullOrEmpty(port)) continue;
-                    int islandNum = obj.Int("island") ?? -1;
-                    if (islandNum >= 0) result.VisitedIslands.Add(islandNum);
-                    result.Visits.Add(new ParsedVisit
+                    if (type == "port" || type == "depart")
                     {
-                        Kind = type == "depart" ? "depart" : "arrive",
-                        Port = port,
-                        Island = islandNum,
-                        T = day.Value * 24.0 + hour.Value,
-                        Utc = obj.Num("utc")
-                    });
-                    continue;
+                        int? day = obj.Int("day");
+                        double? hour = obj.Num("hour");
+                        string port = obj.Str("port");
+                        if (!day.HasValue || !hour.HasValue || string.IsNullOrEmpty(port)) continue;
+                        int islandNum = obj.Int("island") ?? -1;
+                        if (islandNum >= 0) result.VisitedIslands.Add(islandNum);
+                        result.Visits.Add(new ParsedVisit
+                        {
+                            Kind = type == "depart" ? "depart" : "arrive",
+                            Port = port,
+                            Island = islandNum,
+                            T = day.Value * 24.0 + hour.Value,
+                            Utc = obj.Num("utc")
+                        });
+                        continue;
+                    }
+
+                    if (type == "landfall")
+                    {
+                        int? islandNum = obj.Int("island");
+                        if (islandNum.HasValue && islandNum.Value >= 0) result.VisitedIslands.Add(islandNum.Value);
+                    }
                 }
 
-                if (type == "landfall")
-                {
-                    int? islandNum = obj.Int("island");
-                    if (islandNum.HasValue && islandNum.Value >= 0) result.VisitedIslands.Add(islandNum.Value);
-                }
+                return true;
             }
-
-            return result;
         }
 
         /// <summary>
@@ -238,7 +263,8 @@ namespace VoyageRecorder
             {
                 GameId = !string.IsNullOrEmpty(primary.GameId) ? primary.GameId : sidecar.GameId,
                 World = primary.World ?? sidecar.World,
-                Plugins = primary.Plugins ?? sidecar.Plugins
+                Plugins = primary.Plugins ?? sidecar.Plugins,
+                TerraIncognita = primary.TerraIncognita ?? sidecar.TerraIncognita
             };
 
             var combinedPoints = new List<ParsedPoint>(primary.Points.Count + sidecar.Points.Count);

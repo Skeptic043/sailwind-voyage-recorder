@@ -124,6 +124,15 @@ namespace VoyageRecorder
         private static string ReadString(string s, ref int i)
         {
             i++; // '"'
+            // Most strings have no escapes, so they are copied out whole.
+            int plain = i;
+            while (plain < s.Length && s[plain] != '"' && s[plain] != '\\') plain++;
+            if (plain < s.Length && s[plain] == '"')
+            {
+                string whole = s.Substring(i, plain - i);
+                i = plain + 1;
+                return whole;
+            }
             var sb = new StringBuilder();
             while (i < s.Length)
             {
@@ -153,15 +162,39 @@ namespace VoyageRecorder
             throw new FormatException("Unterminated string.");
         }
 
+        private static readonly double[] PowersOfTen =
+        {
+            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15
+        };
+
         private static double ReadNumber(string s, ref int i)
         {
             int start = i;
+            long digits = 0;
+            int decimals = 0;
             if (s[i] == '-') i++;
-            while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+            int first = i;
+            while (i < s.Length && s[i] >= '0' && s[i] <= '9')
+            {
+                if (i - first < 15) digits = digits * 10 + (s[i] - '0');
+                i++;
+            }
+            int length = i - first;
             if (i < s.Length && s[i] == '.')
             {
                 i++;
-                while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+                while (i < s.Length && s[i] >= '0' && s[i] <= '9')
+                {
+                    if (length++ < 15) digits = digits * 10 + (s[i] - '0');
+                    decimals++;
+                    i++;
+                }
+            }
+            // Up to 15 digits over a power of ten divide to exactly what double.Parse gives, without its cost.
+            if (length > 0 && length <= 15 && (i >= s.Length || (s[i] != 'e' && s[i] != 'E')))
+            {
+                double value = digits / PowersOfTen[decimals];
+                return s[start] == '-' ? -value : value;
             }
             if (i < s.Length && (s[i] == 'e' || s[i] == 'E'))
             {

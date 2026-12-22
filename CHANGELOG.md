@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.2
+
+### Changed
+- The Chartroom Voyages board opens and updates faster with long recordings
+
+### Fixed
+- Fixed a race you're tracking ending when you quit the game. It is now kept in your save and continues when you load it
+- Fixed published voyages missing Terra Incognita islands when `Navigator fixes` is on
+
 ## 0.5.1
 
 ### New

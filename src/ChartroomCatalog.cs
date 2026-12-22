@@ -106,6 +106,8 @@ namespace VoyageRecorder
 
         internal sealed class CourseBoard
         {
+            // The course as the site gives it, so a race being tracked can be kept in the save.
+            public Dictionary<string, object> Source;
             public string Id;
             public string Name;
             public string Author;
@@ -319,6 +321,7 @@ namespace VoyageRecorder
 
             var board = new CourseBoard
             {
+                Source = course,
                 Id = course.Str("id", ""),
                 Name = course.Str("name", ""),
                 Author = course.Str("author", ""),

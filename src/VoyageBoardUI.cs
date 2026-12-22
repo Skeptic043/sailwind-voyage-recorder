@@ -1522,6 +1522,8 @@ namespace VoyageRecorder
                         plugin.CurrentPlayerGlobe()?.z, plugin.CurrentPlayerGlobe()?.x,
                         worldIslands: IslandsForWorld(selectedBoard.World)));
                     Refresh();
+                    // A race continued from a save has no runs until the site is asked.
+                    OnRefreshClicked();
                 }
             });
             homePublishVoyageBtn = Button("Publish Current Voyage", 0f, -.06f, 2.95f, .24f, PreparePublishVoyage);

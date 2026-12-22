@@ -147,6 +147,37 @@ namespace VoyageRecorder
             Notify("Tracking race: " + course.Name);
         }
 
+        // Kept in the save's mod data, so a race goes back to where it was whenever that save is loaded.
+        private const string RaceKey = Id + ".race";
+
+        [HarmonyPatch(typeof(SaveLoadManager), nameof(SaveLoadManager.SaveModData))]
+        private static class SaveRacePatch
+        {
+            private static void Postfix()
+            {
+                if (instance == null || GameState.modData == null) return;
+                // Just after loading, recording is still waiting for the player to be in the game.
+                string race = instance.ActiveRace.Save(instance.recording || instance.startWhenPlaying != null);
+                if (race != null) GameState.modData[RaceKey] = race;
+                else GameState.modData.Remove(RaceKey);
+            }
+        }
+
+        // Returns whether the save was recording a race, which then goes on being recorded.
+        private bool ContinueSavedRace()
+        {
+            if (GameState.modData == null || !GameState.modData.TryGetValue(RaceKey, out string race)) return false;
+            try
+            {
+                return ActiveRace.Restore(race);
+            }
+            catch (Exception exception)
+            {
+                LogOnce("Voyage Recorder could not continue the saved race: " + exception);
+                return false;
+            }
+        }
+
         internal void StopTrackingRace()
         {
             if (ActiveRace.Course == null) return;
@@ -180,6 +211,9 @@ namespace VoyageRecorder
             }
         }
 
+        private readonly LogCache currentLog = new LogCache();
+        private readonly LogCache currentSidecar = new LogCache();
+
         /// <summary>
         /// Loads and merges the current slot's JSONL log (plus hidden Navigator fixes sidecar if present).
         /// </summary>
@@ -192,10 +226,10 @@ namespace VoyageRecorder
             if (!hasPrimary && !hasSidecar)
                 throw new InvalidOperationException("No recording file exists for this save slot yet.");
 
-            var parsed = hasPrimary ? VoyageExport.ParseJsonl(File.ReadAllText(logPath, Encoding.UTF8)) : new VoyageExport.ParsedLog();
+            var parsed = hasPrimary ? currentLog.Read(logPath) : new VoyageExport.ParsedLog();
             if (hasSidecar)
             {
-                var sidecar = VoyageExport.ParseJsonl(File.ReadAllText(sidecarPath, Encoding.UTF8));
+                var sidecar = currentSidecar.Read(sidecarPath);
                 parsed = VoyageExport.MergeSidecarLog(parsed, sidecar);
             }
             if (parsed.Points.Count < 2)
@@ -240,7 +274,7 @@ namespace VoyageRecorder
                 string logPath = CurrentLogPath();
                 if (File.Exists(logPath))
                 {
-                    var parsed = VoyageExport.ParseJsonl(File.ReadAllText(logPath, Encoding.UTF8));
+                    var parsed = currentLog.Read(logPath);
                     foreach (int isl in parsed.VisitedIslands) visited.Add(isl);
                 }
             }

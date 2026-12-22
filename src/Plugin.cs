@@ -17,7 +17,7 @@ namespace VoyageRecorder
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.5.1";
+        public const string Version = "0.5.2";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -428,10 +428,10 @@ namespace VoyageRecorder
         // After a load or new game, recording starts once the player is in the game: past the loading screen and
         // the press-F screen, and after the game's first moments. Checked twice a second until then, in real time
         // because the game may be paused while loading.
-        private void StartRecordingWhenPlaying()
+        private void StartRecordingWhenPlaying(bool continueRace = false)
         {
-            if (!startOnLoad.Value) return;
-            startWhenPlaying = StartCoroutine(WaitUntilPlaying());
+            if (!startOnLoad.Value && !continueRace) return;
+            startWhenPlaying = StartCoroutine(WaitUntilPlaying(continueRace));
         }
 
         // The player starting or stopping recording themselves wins over starting it by itself.
@@ -441,13 +441,14 @@ namespace VoyageRecorder
             startWhenPlaying = null;
         }
 
-        private IEnumerator WaitUntilPlaying()
+        private IEnumerator WaitUntilPlaying(bool continueRace)
         {
             var wait = new WaitForSecondsRealtime(0.5f);
             while (!GameState.playing || GameState.currentlyLoading || GameState.justStarted) yield return wait;
             startWhenPlaying = null;
             // Turning the setting off meanwhile wins.
-            if (!recording && startOnLoad.Value) StartRecording(loadMessage.Value);
+            if (!recording && (startOnLoad.Value || continueRace)) StartRecording(loadMessage.Value && !ActiveRace.Active);
+            if (ActiveRace.Active) Notify("Tracking race: " + ActiveRace.Course.Name);
         }
 
         private void UpdateDot()
@@ -708,6 +709,8 @@ namespace VoyageRecorder
             instance.markerMenu = null;
             if (instance.boardUI != null) instance.boardUI.Close();
             instance.ActiveRace.Clear();
+            instance.currentLog.Clear();
+            instance.currentSidecar.Clear();
             instance.lastMark = null;
             instance.writtenMissions.Clear();
         }
@@ -750,7 +753,7 @@ namespace VoyageRecorder
             private static void Postfix()
             {
                 if (GameId == null) NewGameId();
-                instance?.StartRecordingWhenPlaying();
+                if (instance != null) instance.StartRecordingWhenPlaying(instance.ContinueSavedRace());
             }
         }
 
@@ -761,6 +764,8 @@ namespace VoyageRecorder
             {
                 ResetForNewSession();
                 NewGameId();
+                // Mod data isn't cleared for a new game, so the last save's race must not carry over.
+                GameState.modData?.Remove(RaceKey);
                 instance?.StartRecordingWhenPlaying();
             }
         }

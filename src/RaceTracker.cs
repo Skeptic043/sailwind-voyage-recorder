@@ -54,6 +54,42 @@ namespace VoyageRecorder
 
         public void Clear() => Select(null);
 
+        /// <summary>The race being tracked and how far along it is, or null when there is none to continue.</summary>
+        public string Save(bool recording)
+        {
+            if (!Active || Course.Source == null) return null;
+            var checkpoints = new List<object>();
+            foreach (bool done in reached) checkpoints.Add(done);
+            return SimpleJson.Stringify(new Dictionary<string, object>
+            {
+                ["course"] = Course.Source,
+                ["started"] = Started,
+                ["startHours"] = StartGameHours,
+                ["startedFrom"] = StartedFrom,
+                ["reached"] = checkpoints,
+                ["insideStart"] = wasInsideStart,
+                ["insideCheckpoint"] = lastInsideAnyIndex,
+                ["recording"] = recording
+            });
+        }
+
+        /// <summary>Continues a race from <see cref="Save"/>. Returns whether it was being recorded.</summary>
+        public bool Restore(string saved)
+        {
+            Dictionary<string, object> race = SimpleJson.ParseObject(saved);
+            Select(ChartroomCatalog.ParseCourseBoard(saved));
+            if (Course == null) return false;
+            Started = race.Bool("started") ?? false;
+            StartGameHours = race.Num("startHours");
+            StartedFrom = race.Str("startedFrom");
+            wasInsideStart = race.Bool("insideStart") ?? false;
+            lastInsideAnyIndex = race.Int("insideCheckpoint") ?? -1;
+            List<object> checkpoints = race.Arr("reached");
+            for (int i = 0; checkpoints != null && i < reached.Length && i < checkpoints.Count; i++)
+                reached[i] = checkpoints[i] is bool done && done;
+            return race.Bool("recording") ?? false;
+        }
+
         public int ReachedCount
         {
             get
