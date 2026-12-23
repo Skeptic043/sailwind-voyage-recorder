@@ -175,7 +175,7 @@ Gold Rock City adds Eleann Island and Saffron, and Fort Aestrin adds Bone Isle.
 
 ### fix
 
-From 0.3.6, with Virtual Crew installed and `Navigator fixes` on. Written while recording when the Virtual Crew navigator finishes a position reading. Failed readings, in rain or a storm, write nothing. With `Navigator fixes` on, fixes take the place of the automatic `position` lines: timed readings, `start`, `stop`, `sleep` and `wake` aren't written, and the Location key, race markers and notes are turned off, so the recording holds only what the navigator found. Ports and landfalls are still written.
+From 0.3.6, with Virtual Crew installed and `Navigator fixes` on. Written while recording when the Virtual Crew navigator finishes a position reading. Failed readings, in rain or a storm, write nothing. With `Navigator fixes` on, fixes take the place of the automatic `position` lines: timed readings, `start`, `stop`, `sleep` and `wake` aren't written. Location marks, race markers, notes, ports and landfalls still are. From 0.5.3 this needs Virtual Crew 0.4.1 or newer.
 
 ```json
 {"type":"fix","utc":1794744000.5,"day":12,"hour":13.1,"source":"virtualcrew","tool":"quadrant","lat":31.25,"error":0.75,"boat":"medi medium","course":214.3,"knots":5.8,"windFrom":71,"windKnots":11.2}
@@ -187,10 +187,29 @@ From 0.3.6, with Virtual Crew installed and `Navigator fixes` on. Written while 
 | `navigator` | no | The navigator's name as Virtual Crew shows it. |
 | `tool` | yes | The instrument the navigator used: `quadrant`, `sun-compass`, `chronometer` or `chronocompass`. |
 | `lat`, `lon` | no | The coordinates the navigator reported, rounded to the nearest quarter degree as Virtual Crew shows them. Only those the tool gives are written: the quadrant and sun compass give latitude, the chronometer gives longitude, and the chronocompass gives both. |
-| `error` | yes | How far off each coordinate could be before rounding, in degrees, from the navigator's Intelligence: 5 at 1, then 1, 0.75, 0.5 and 0.25, and 0 from 6. |
+| `error` | yes | How far off each coordinate could be before rounding, in degrees, as Virtual Crew works it out from the navigator's claimed Intelligence: 5 at 1, then 1, 0.75, 0.5 and 0.25, and 0 from 6. |
 | `boat`, `course`, `knots`, `windFrom`, `windKnots`, `windSpeed` | no | As in a `position` line, when the fix was taken, and left out the same way. The fix never holds your real position. |
 
 `day` and `hour` are Voyage Recorder's own clock, as on every other line.
+
+### reckoning
+
+From 0.5.3, with Virtual Crew 0.4.1 or newer installed and `Navigator fixes` on. Written while recording when the navigator takes a chip log reading: one leg of their dead reckoning. Each leg starts where the one before it ended, until a new fix or a mooring starts the reckoning again somewhere else. A leg isn't written when the navigator has no position for where the reckoning began, such as an uncharted island.
+
+```json
+{"type":"reckoning","utc":1794744000.5,"day":12,"hour":13.1,"source":"virtualcrew","navigator":"Sam","fromLat":31.25,"fromLon":-4.5,"lat":31.3423,"lon":-4.4617,"heading":22.5,"knots":5.8,"hours":1.5,"error":0.8}
+```
+
+| Field | Always | Meaning |
+| --- | --- | --- |
+| `source` | yes | `virtualcrew`. |
+| `navigator` | no | The navigator's name as Virtual Crew shows it. |
+| `fromLat`, `fromLon` | yes | Where the navigator reckons the leg began. |
+| `lat`, `lon` | yes | Where they reckon it ended. |
+| `heading`, `knots`, `hours` | yes | The compass heading and speed they reckoned with, and how long the leg took in game hours. |
+| `error` | yes | How far off each end coordinate could be, in degrees. |
+
+Every value is the navigator's reckoning, never your real position.
 
 ### undo
 

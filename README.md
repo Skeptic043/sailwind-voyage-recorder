@@ -35,7 +35,7 @@ Settings can be changed after the first launch in `BepInEx/config/com.skeptic043
 | `Start recording on load` | `false` | Start recording automatically when you load a save or start a new game. |
 | `Recording message on load` | `true` | Show the `Recording` message when `Start recording on load` starts recording. |
 | `Recording area` | `Anywhere` | `AboardOnly` limits automatic readings to when you're aboard a ship. `AshoreOnly` limits automatic readings to when you're ashore. |
-| `Navigator fixes` | `false` | Record your Virtual Crew navigator's position readings, and how far off they could be, in place of your automatic position readings on your live chart. Location marks, race markers, notes, ports and landfalls are still recorded, along with a hidden track for Chartroom Voyages exports and race submissions. |
+| `Navigator fixes` | `false` | Record your Virtual Crew navigator's position readings and dead reckoning, and how far off they could be, in place of your automatic position readings on your live chart. Location marks, race markers, notes, ports and landfalls are still recorded, along with a hidden track for Chartroom Voyages exports and race submissions. |
 | `Sleep and wake readings` | `true` | Mark your position when you fall asleep and when you wake up. |
 | `Record during sleep` | `false` | Keep track of your position while you sleep. |
 | `Boat` | `true` | Note which boat you are aboard. |
@@ -60,7 +60,7 @@ Settings can be changed after the first launch in `BepInEx/config/com.skeptic043
 
 ## Compatibility
 
-No known incompatibilities. The `Missions` setting only functions in [Scrambled Seas](https://github.com/NANDbrew/scrambled-seas) worlds with its destination hint turned on. `Navigator fixes` needs [Virtual Crew](https://github.com/JohnGilb/SailwindVirtualCrew).
+No known incompatibilities. The `Missions` setting only functions in [Scrambled Seas](https://github.com/NANDbrew/scrambled-seas) worlds with its destination hint turned on. `Navigator fixes` needs [Virtual Crew](https://github.com/JohnGilb/SailwindVirtualCrew) 0.4.1 or newer.
 
 ## Credits
 

@@ -1,7 +1,8 @@
 #requires -Version 7.0
 param(
     [string]$GameManagedDir = 'C:\Steam Games\steamapps\common\Sailwind\Sailwind_Data\Managed',
-    [string]$ReferenceDir = ''
+    [string]$ReferenceDir = '',
+    [string]$VirtualCrewDir = (Join-Path $PSScriptRoot '.local\virtualcrew')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,7 +22,7 @@ try {
 Write-Host "`n=== production build ==="
 try {
     & $pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Build.ps1') `
-        -GameManagedDir $GameManagedDir -ReferenceDir $ReferenceDir
+        -GameManagedDir $GameManagedDir -ReferenceDir $ReferenceDir -VirtualCrewDir $VirtualCrewDir
     if ($LASTEXITCODE -ne 0) { throw "Child process exited with code $LASTEXITCODE." }
     Write-Host 'PASS: production build'
 } catch {
@@ -37,7 +38,7 @@ if ($failed.Contains('production build')) {
     try {
         $desktop = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
         & $desktop -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'tests/binding/Run.ps1') `
-            -GameManagedDir $GameManagedDir -ReferenceDir $ReferenceDir
+            -GameManagedDir $GameManagedDir -ReferenceDir $ReferenceDir -VirtualCrewDir $VirtualCrewDir
         if ($LASTEXITCODE -ne 0) { throw "Child process exited with code $LASTEXITCODE." }
         Write-Host 'PASS: native patch binding'
     } catch {

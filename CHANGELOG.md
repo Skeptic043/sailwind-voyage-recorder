@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.3
+
+### New
+- `Navigator fixes` also records your navigator's dead reckoning for Chartroom to draw the track your navigator swears you're on
+
+### Changed
+- `Navigator fixes` now needs Virtual Crew 0.4.1 or newer (thank you to Zorkinian on Discord for the Crew API)
+
 ## 0.5.2
 
 ### Changed

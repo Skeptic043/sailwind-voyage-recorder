@@ -231,9 +231,15 @@ namespace VoyageRecorder
                 "a chronometer fix has its longitude, and an exact navigator's error is 0");
             var bothFix = Parse(LogFormat.Fix(new NavigatorFix { Tool = "chronocompass", Lat = 35, Lon = 2.25, Error = 5 }));
             Check(bothFix.GetProperty("lat").GetDouble() == 35 && bothFix.GetProperty("lon").GetDouble() == 2.25, "a chronocompass fix has both");
-            Check(LogFormat.NavigatorError(1) == 5 && LogFormat.NavigatorError(2) == 1 && LogFormat.NavigatorError(3) == 0.75
-                && LogFormat.NavigatorError(4) == 0.5 && LogFormat.NavigatorError(5) == 0.25 && LogFormat.NavigatorError(6) == 0
-                && LogFormat.NavigatorError(9) == 0, "navigator error by Intelligence, as Virtual Crew works it out");
+            var leg = Parse(LogFormat.Reckoning(new ReckoningLeg { Day = 9, Hour = 23.5, FromLat = 31, FromLon = -4.25, Lat = 31.04321, Lon = -4.2,
+                Heading = 22.5, Knots = 5.26, Hours = 0.5, Error = 0.75, Navigator = "Leofric" }));
+            Check(leg.GetProperty("type").GetString() == "reckoning" && leg.GetProperty("source").GetString() == "virtualcrew"
+                && leg.GetProperty("day").GetInt32() == 9 && leg.GetProperty("hour").GetDouble() == 23.5
+                && leg.GetProperty("fromLat").GetDouble() == 31 && leg.GetProperty("fromLon").GetDouble() == -4.25
+                && leg.GetProperty("lat").GetDouble() == 31.0432 && leg.GetProperty("lon").GetDouble() == -4.2
+                && leg.GetProperty("heading").GetDouble() == 22.5 && leg.GetProperty("knots").GetDouble() == 5.3
+                && leg.GetProperty("hours").GetDouble() == 0.5 && leg.GetProperty("error").GetDouble() == 0.75
+                && leg.GetProperty("navigator").GetString() == "Leofric", "a dead reckoning leg has both ends, its run and its error");
             Check(LogFormat.QuarterDegree(31.13) == 31.25 && LogFormat.QuarterDegree(-4.6) == -4.5 && LogFormat.QuarterDegree(2.0) == 2,
                 "fix coordinates to the nearest quarter degree");
             Check(LogFormat.ToolName("SunCompass") == "sun-compass" && LogFormat.ToolName("Quadrant") == "quadrant"

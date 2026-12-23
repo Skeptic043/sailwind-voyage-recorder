@@ -2,8 +2,7 @@
 param(
     [string]$GameManagedDir = 'C:\Steam Games\steamapps\common\Sailwind\Sailwind_Data\Managed',
     [string]$ReferenceDir = '',
-    # Virtual Crew's DLL for the navigator fix patch. Defaults to the newest one in Mod Sync's library.
-    [string]$VirtualCrewDll = ''
+    [string]$VirtualCrewDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,12 +13,14 @@ if (-not $ReferenceDir) {
         $ReferenceDir = Join-Path $env:LOCALAPPDATA 'SailwindModSynchronizer\packs\default\instance\BepInEx\core'
     }
 }
+if (-not $VirtualCrewDir) { $VirtualCrewDir = Join-Path $root '.local/virtualcrew' }
 $harmony = $null
 try {
     $plugin = Join-Path $root 'bin/Release/net471/VoyageRecorder.dll'
     foreach ($path in @((Join-Path $GameManagedDir 'Assembly-CSharp.dll'), (Join-Path $GameManagedDir 'Oculus.VR.dll'),
         (Join-Path $ReferenceDir 'BepInEx.dll'), (Join-Path $ReferenceDir '0Harmony.dll'),
-        (Join-Path $ReferenceDir 'Mono.Cecil.dll'), $plugin)) {
+        (Join-Path $ReferenceDir 'Mono.Cecil.dll'), (Join-Path $VirtualCrewDir 'SailwindVirtualCrew.dll'),
+        (Join-Path $VirtualCrewDir 'SailwindVirtualCrew.Core.dll'), $plugin)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required binding input is missing: $path" }
     }
     foreach ($path in [IO.Directory]::GetFiles($GameManagedDir, 'UnityEngine*.dll')) { [void][Reflection.Assembly]::LoadFrom($path) }
@@ -61,36 +62,65 @@ try {
         (Join-Path $ReferenceDir 'Mono.Cecil.dll'))
     [GenerationOnlyPatcher]::Register()
     $harmony = [HarmonyLib.Harmony]::new('voyagerecorder.tests.binding')
-    $patchClasses = @($assembly.GetTypes() | Where-Object {
+    # Virtual Crew is optional and isn't loaded yet: every type must load without it, as Harmony's PatchAll needs.
+    $types = $assembly.GetTypes()
+    Write-Output "LOAD PASS: all $($types.Count) types load without Virtual Crew"
+    $patchClasses = @($types | Where-Object {
         @($_.GetCustomAttributesData() | Where-Object { $_.AttributeType.FullName -eq 'HarmonyLib.HarmonyPatch' }).Count -gt 0
-    } | Where-Object { $_.Name -ne 'NavigatorReadingPatch' } | Sort-Object FullName)
+    } | Sort-Object FullName)
     if ($patchClasses.Count -eq 0) { throw 'No Harmony patch classes were discovered.' }
     foreach ($type in $patchClasses) {
         $patches = $harmony.CreateClassProcessor($type).Patch()
         if ($null -eq $patches -or $patches.Count -eq 0) { throw "Patch produced no binding: $($type.FullName)" }
         Write-Output "IL GENERATION PASS: $($type.FullName) ($($patches.Count) target(s))"
     }
-    # The navigator fix patch targets Virtual Crew, which only BepInEx's loader can find in game, so it is bound
-    # here against Virtual Crew's own DLL.
-    if (-not $VirtualCrewDll) {
-        $library = Join-Path $env:LOCALAPPDATA 'SailwindModSynchronizer\library\mods\com.zorkinian.virtualcrew'
-        if (Test-Path -LiteralPath $library) {
-            $VirtualCrewDll = @(Get-ChildItem -LiteralPath $library -Directory | Where-Object { $_.Name -as [version] } |
-                Sort-Object { [version]$_.Name } -Descending | ForEach-Object { Join-Path $_.FullName 'extracted\SailwindVirtualCrew\SailwindVirtualCrew.dll' } |
-                Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1)[0]
+    # What Voyage Recorder makes of Virtual Crew's API objects, built by its assemblies' constructors.
+    $core = [Reflection.Assembly]::LoadFrom((Join-Path $VirtualCrewDir 'SailwindVirtualCrew.Core.dll'))
+    $crew = [Reflection.Assembly]::LoadFrom((Join-Path $VirtualCrewDir 'SailwindVirtualCrew.dll'))
+    $link = $assembly.GetType('VoyageRecorder.CrewNavigatorLink', $true)
+    function New-Api($library, [string]$name, [object[]]$values) {
+        $constructor = @($library.GetType("SailwindVirtualCrew.Api.$name", $true).GetConstructors($all) |
+            Where-Object { $_.GetParameters().Count -eq $values.Count })[0]
+        return $constructor.Invoke($values)
+    }
+    function Assert([bool]$passed, [string]$what) {
+        if (-not $passed) { throw "Virtual Crew check failed: $what" }
+        Write-Output "CREW PASS: $what"
+    }
+    function Get-Fix([string]$tool, [bool]$failed, [bool]$hasLat, [double]$lat, [bool]$hasLon, [double]$lon, [bool]$hasSpeed, [double]$error) {
+        $instrument = [Enum]::Parse($core.GetType('SailwindVirtualCrew.Api.NavigatorInstrument', $true), $tool)
+        $at = New-Api $core 'GameHours' @([double]100)
+        $reading = New-Api $core 'CrewNavigatorReading' @('crew-1', $instrument, $at, $failed, $null, $hasLat, $lat, $hasLon, $lon, $hasSpeed, [double]5, $null, $null, $error)
+        return $link.GetMethod('Fix', $all).Invoke($null, @($reading))
+    }
+    $fix = Get-Fix 'SunCompass' $false $true 31.13 $false 0 $false 0.5
+    Assert ($fix.Tool -eq 'sun-compass' -and $fix.Lat -eq 31.25 -and $null -eq $fix.Lon -and $fix.Error -eq 0.5) 'a sun compass reading gives a latitude with its error'
+    $fix = Get-Fix 'Chronocompass' $false $true 35 $true (-4.6) $false 5
+    Assert ($fix.Lat -eq 35 -and $fix.Lon -eq -4.5 -and $fix.Error -eq 5) 'a chronocompass reading gives both coordinates'
+    Assert ($null -eq (Get-Fix 'Quadrant' $true $false 0 $false 0 $false 0)) 'a failed reading gives no fix'
+    Assert ($null -eq (Get-Fix 'ChipLog' $false $false 0 $false 0 $true 0)) 'a chip log reading gives no fix'
+
+    function New-Chain([bool]$absolute, [int]$count) {
+        $chain = [Activator]::CreateInstance(@($crew, $core | ForEach-Object { $_.GetTypes() } | Where-Object { $_.Name -eq 'DeadReckoningChainSaveData' })[0])
+        $chain.id = 7; $chain.startHours = 10; $chain.anchorAbsolute = $absolute; $chain.anchorLatitude = 30; $chain.anchorLongitude = 5
+        $legType = @($crew, $core | ForEach-Object { $_.GetTypes() } | Where-Object { $_.Name -eq 'DeadReckoningLegSaveData' })[0]
+        for ($i = 0; $i -lt $count; $i++) {
+            $leg = [Activator]::CreateInstance($legType)
+            $leg.startHours = 10 + $i; $leg.endHours = 11 + $i; $leg.knots = 6; $leg.navigator = 'Sam'
+            [void]$chain.legs.Add($leg)
         }
+        return New-Api $crew 'NavigatorReckoningChain' @($chain, [double]0)
     }
-    if ($VirtualCrewDll) {
-        $virtualCrew = [Reflection.Assembly]::LoadFrom($VirtualCrewDll)
-        $navigatorPatch = $assembly.GetType('VoyageRecorder.Plugin+NavigatorReadingPatch', $true)
-        $target = $navigatorPatch.GetMethod('Bind', $all).Invoke($null, @($virtualCrew))
-        if ($null -eq $target) { throw "Virtual Crew's navigator reading method was not found in $VirtualCrewDll" }
-        $postfix = [HarmonyLib.HarmonyMethod]::new($navigatorPatch.GetMethod('Postfix', $all))
-        [void]$harmony.Patch($target, $null, $postfix)
-        Write-Output "IL GENERATION PASS: VoyageRecorder.Plugin+NavigatorReadingPatch against $VirtualCrewDll"
-    } else {
-        Write-Output 'SKIP: navigator fix patch (no Virtual Crew DLL found; pass -VirtualCrewDll)'
-    }
+    $latest = $link.GetMethod('LatestLeg', $all)
+    $chain = New-Chain $true 2
+    $leg = $latest.Invoke($null, @($chain))
+    Assert ($leg.FromLat -eq $chain.Legs[0].EndLatitude -and $leg.FromLon -eq $chain.Legs[0].EndLongitude -and
+        $leg.Lat -eq $chain.Legs[1].EndLatitude -and $leg.Lon -eq $chain.Legs[1].EndLongitude -and
+        ($leg.Lat -ne $leg.FromLat -or $leg.Lon -ne $leg.FromLon) -and $leg.Hours -eq 1 -and $leg.Knots -eq 6 -and
+        $leg.Navigator -eq 'Sam' -and $leg.Error -eq $chain.ErrorDegrees) 'the newest leg runs from the end of the one before it'
+    $leg = $latest.Invoke($null, @(New-Chain $true 1))
+    Assert ($leg.FromLat -eq 30 -and $leg.FromLon -eq 5) 'a first leg runs from where the reckoning began'
+    Assert ($null -eq $latest.Invoke($null, @(New-Chain $false 1))) 'a leg from an uncharted start is left out'
     [GenerationOnlyPatcher]::VerifyInvalidPrefixRejected($harmony)
     Write-Output 'CONTROL PASS: Harmony rejected an invalid prefix argument through the generation-only backend.'
     Write-Output "Generated replacements for $($patchClasses.Count) patch classes. No gameplay target or plugin Awake was invoked."

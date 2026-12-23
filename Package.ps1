@@ -2,6 +2,7 @@
 param(
     [string]$GameManagedDir = 'C:\Steam Games\steamapps\common\Sailwind\Sailwind_Data\Managed',
     [string]$ReferenceDir = '',
+    [string]$VirtualCrewDir = (Join-Path $PSScriptRoot '.local\virtualcrew'),
     [switch]$SkipBuild,
     [string]$ArtifactDirectory = (Join-Path $PSScriptRoot 'artifacts')
 )
@@ -9,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 if (-not $SkipBuild) {
-    & (Join-Path $projectRoot 'Build.ps1') -GameManagedDir $GameManagedDir -ReferenceDir $ReferenceDir
+    & (Join-Path $projectRoot 'Build.ps1') -GameManagedDir $GameManagedDir -ReferenceDir $ReferenceDir -VirtualCrewDir $VirtualCrewDir
     if ($LASTEXITCODE -ne 0) { throw 'Build did not succeed.' }
 }
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $projectRoot 'manifest.json') | ConvertFrom-Json

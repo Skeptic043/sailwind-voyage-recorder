@@ -9,6 +9,9 @@
     <RootNamespace>VoyageRecorder</RootNamespace>
     <GameManagedDir Condition="'$(GameManagedDir)' == ''">C:\Steam Games\steamapps\common\Sailwind\Sailwind_Data\Managed</GameManagedDir>
     <ReferenceDir Condition="'$(ReferenceDir)' == ''">$(MSBuildProjectDirectory)\.local\references</ReferenceDir>
+    <VirtualCrewDir Condition="'$(VirtualCrewDir)' == ''">$(MSBuildProjectDirectory)\.local\virtualcrew</VirtualCrewDir>
+    <!-- Virtual Crew is built for .NET Framework 4.8. The game's Mono runs both. -->
+    <ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch>true</ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src\*.cs" />
@@ -16,6 +19,8 @@
   <ItemGroup>
     <Reference Include="BepInEx"><HintPath>$(ReferenceDir)\BepInEx.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(ReferenceDir)\0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SailwindVirtualCrew"><HintPath>$(VirtualCrewDir)\SailwindVirtualCrew.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SailwindVirtualCrew.Core"><HintPath>$(VirtualCrewDir)\SailwindVirtualCrew.Core.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Assembly-CSharp"><HintPath>$(GameManagedDir)\Assembly-CSharp.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine"><HintPath>$(GameManagedDir)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameManagedDir)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>

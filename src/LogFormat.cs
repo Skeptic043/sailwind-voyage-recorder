@@ -158,6 +158,27 @@ namespace VoyageRecorder
     }
 
     /// <summary>
+    /// One leg of the Virtual Crew navigator's dead reckoning, from a chip log reading: where they reckon it began
+    /// and ended, never your real position.
+    /// </summary>
+    internal struct ReckoningLeg
+    {
+        public int Day;
+        public double Hour;
+        public double FromLat;
+        public double FromLon;
+        public double Lat;
+        public double Lon;
+        public double Heading;
+        public double Knots;
+        // How long the leg took, in game hours.
+        public double Hours;
+        // How far off either end coordinate could be, in degrees.
+        public double Error;
+        public string Navigator;
+    }
+
+    /// <summary>
     /// A mission as the mission screen describes it: where it starts, where it goes, and the hint
     /// Scrambled Seas gives, either a heading on its compass or rounded coordinates, with the distance when shown.
     /// </summary>
@@ -253,6 +274,11 @@ namespace VoyageRecorder
                 .Number("windFrom", fix.Details.WindFrom, 1).Number("windKnots", fix.Details.WindKnots, 1)
                 .Number("windSpeed", fix.Details.WindSpeed, 1).End();
 
+        public static string Reckoning(ReckoningLeg leg) =>
+            new Line("reckoning").Int("day", leg.Day).Number("hour", leg.Hour, 4).Text("source", "virtualcrew").Text("navigator", leg.Navigator)
+                .Number("fromLat", leg.FromLat, 4).Number("fromLon", leg.FromLon, 4).Number("lat", leg.Lat, 4).Number("lon", leg.Lon, 4)
+                .Number("heading", leg.Heading, 1).Number("knots", leg.Knots, 1).Number("hours", leg.Hours, 4).Number("error", leg.Error, 2).End();
+
         /// <summary>
         /// Rough time-of-day description derived from the actual sun elevation angle (so it follows Realistic Skies'
         /// seasons), hour of day (rising vs. setting), and whether the sky is overcast/stormy.
@@ -266,12 +292,6 @@ namespace VoyageRecorder
             if (sunElevationDeg >= 42.0 || Math.Abs(hour - 12.0) <= 1.25) return "around noon";
             return rising ? "around morning" : "around afternoon";
         }
-
-        /// <summary>
-        /// How far off Virtual Crew's navigator can be in each coordinate, in degrees, by their Intelligence, as
-        /// Virtual Crew works it out.
-        /// </summary>
-        public static double NavigatorError(int intelligence) => intelligence == 1 ? 5.0 : Math.Max(0, (6 - intelligence) * 0.25);
 
         /// <summary>A coordinate to the nearest quarter degree, as Virtual Crew's navigator shows it.</summary>
         public static double QuarterDegree(double degrees) => (float)Math.Round(degrees / 0.25) * 0.25f;

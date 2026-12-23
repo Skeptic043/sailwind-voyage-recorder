@@ -11,13 +11,13 @@ using UnityEngine;
 namespace VoyageRecorder
 {
     [BepInPlugin(Id, "Voyage Recorder", Version)]
-    // Loaded first when installed, so navigator fixes can be hooked and Climate's settings followed from the start.
+    // Loaded first when installed, so the navigator can be followed and Climate's settings followed from the start.
     [BepInDependency(VirtualCrewId, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.raddude.climate", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.5.2";
+        public const string Version = "0.5.3";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -97,7 +97,7 @@ namespace VoyageRecorder
                 new ConfigurationManagerAttributes { Order = 5 }));
             recordingArea = BindRecordingArea(Config);
             navigatorFixes = Config.Bind("Recording", "Navigator fixes", false, new ConfigDescription(
-                "Record your Virtual Crew navigator's position readings, with how far off they could be, instead of automatic position readings. Manual locations, race markers, notes, ports and landfalls are still recorded. Needs Virtual Crew.",
+                "Record your Virtual Crew navigator's position readings and dead reckoning, with how far off they could be, instead of automatic position readings. Manual locations, race markers, notes, ports and landfalls are still recorded. Needs Virtual Crew 0.4.1 or newer.",
                 null, new ConfigurationManagerAttributes { Order = 3 }));
             sleepReadings = Config.Bind("Recording", "Sleep and wake readings", true, new ConfigDescription(
                 "Take a reading when you fall asleep and when you wake up.", null, new ConfigurationManagerAttributes { Order = 2 }));
@@ -148,6 +148,8 @@ namespace VoyageRecorder
             {
                 LogOnce("Voyage Recorder could not follow Climate's settings: " + exception);
             }
+
+            FollowNavigator();
 
             InitVoyageBoard(Config);
 
