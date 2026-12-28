@@ -244,6 +244,8 @@ namespace VoyageRecorder
                 "fix coordinates to the nearest quarter degree");
             Check(LogFormat.ToolName("SunCompass") == "sun-compass" && LogFormat.ToolName("Quadrant") == "quadrant"
                 && LogFormat.ToolName("Chronocompass") == "chronocompass", "tool names in fix lines");
+            Check(LogFormat.ToolName("GPS") == "gps" && LogFormat.ToolName("GPS Receiver") == "gps-receiver"
+                && LogFormat.ToolName("DRCompass") == "dr-compass" && LogFormat.ToolName("Mark II Sextant") == "mark-ii-sextant", "acronyms in tool names stay whole");
 
             Check(LogFormat.Bearing(0, 1) == 0, "north is 0");
             Check(LogFormat.Bearing(1, 0) == 90, "east is 90");

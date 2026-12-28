@@ -1,7 +1,7 @@
 param(
     [string]$GameManagedDir = 'C:\Steam Games\steamapps\common\Sailwind\Sailwind_Data\Managed',
     [string]$ReferenceDir = '',
-    # The folder with Virtual Crew 0.4.1 or newer: SailwindVirtualCrew.dll and SailwindVirtualCrew.Core.dll.
+    # The folder with Virtual Crew 0.4.2 or newer: SailwindVirtualCrew.dll and SailwindVirtualCrew.Core.dll.
     [string]$VirtualCrewDir = (Join-Path $PSScriptRoot '.local\virtualcrew'),
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release'
 )

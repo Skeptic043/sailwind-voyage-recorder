@@ -39,6 +39,7 @@ namespace VoyageRecorder
         public double PortLon;
         public double? OffsetLat;
         public double? OffsetLon;
+        public string[] Boats;
     }
 
     /// <summary>A port left: written when the player moves out of reach of the port they arrived at.</summary>
@@ -66,6 +67,7 @@ namespace VoyageRecorder
         public double? OffsetLon;
         public string Prefab;
         public int? Yaw;
+        public string[] Boats;
     }
 
     /// <summary>
@@ -146,6 +148,7 @@ namespace VoyageRecorder
         public int Day;
         public double Hour;
         public string Tool;
+        public string Session;
         public double? Lat;
         public double? Lon;
         public double Error;
@@ -267,7 +270,7 @@ namespace VoyageRecorder
                 .Bool("customWinds", climate.CustomWinds).Int("maxWindSpeed", climate.MaxWindSpeed);
 
         public static string Fix(NavigatorFix fix) =>
-            new Line("fix").Int("day", fix.Day).Number("hour", fix.Hour, 4).Text("source", "virtualcrew").Text("tool", fix.Tool).Text("navigator", fix.Navigator)
+            new Line("fix").Int("day", fix.Day).Number("hour", fix.Hour, 4).Text("source", "virtualcrew").Text("tool", fix.Tool).Text("session", fix.Session).Text("navigator", fix.Navigator)
                 .Text("sky", fix.Sky)
                 .Number("lat", fix.Lat, 2).Number("lon", fix.Lon, 2).Number("error", fix.Error, 2)
                 .Text("boat", fix.Details.Boat).Number("course", fix.Details.Course, 1).Number("knots", fix.Details.Knots, 1)
@@ -296,14 +299,27 @@ namespace VoyageRecorder
         /// <summary>A coordinate to the nearest quarter degree, as Virtual Crew's navigator shows it.</summary>
         public static double QuarterDegree(double degrees) => (float)Math.Round(degrees / 0.25) * 0.25f;
 
-        /// <summary>A navigator tool's name in a fix line: "SunCompass" becomes "sun-compass".</summary>
+        /// <summary>A navigator tool's name in a fix line: "SunCompass" or "Sun Compass" becomes "sun-compass".</summary>
         public static string ToolName(string method)
         {
             var name = new StringBuilder();
-            foreach (char c in method ?? "")
+            bool needDash = false;
+            string text = (method ?? "").Trim();
+            for (int i = 0; i < text.Length; i++)
             {
-                if (char.IsUpper(c) && name.Length > 0) name.Append('-');
-                name.Append(char.ToLowerInvariant(c));
+                char c = text[i];
+                if (char.IsLetterOrDigit(c))
+                {
+                    // A capital starts a new word unless it carries on an acronym, as in "GPS".
+                    bool newWord = char.IsUpper(c) && i > 0 && (!char.IsUpper(text[i - 1]) || i + 1 < text.Length && char.IsLower(text[i + 1]));
+                    if ((needDash || newWord) && name.Length > 0 && name[name.Length - 1] != '-') name.Append('-');
+                    name.Append(char.ToLowerInvariant(c));
+                    needDash = false;
+                }
+                else if (name.Length > 0)
+                {
+                    needDash = true;
+                }
             }
             return name.ToString();
         }
@@ -353,7 +369,8 @@ namespace VoyageRecorder
         public static string Port(PortVisit visit) =>
             new Line("port").Int("day", visit.Day).Number("hour", visit.Hour, 4).Text("port", visit.Port).Int("island", visit.Island)
                 .Number("lat", visit.Lat, 7).Number("lon", visit.Lon, 7).Number("portLat", visit.PortLat, 7).Number("portLon", visit.PortLon, 7)
-                .Number("offsetLat", visit.OffsetLat, 7).Number("offsetLon", visit.OffsetLon, 7).End();
+                .Number("offsetLat", visit.OffsetLat, 7).Number("offsetLon", visit.OffsetLon, 7)
+                .Strings("boats", visit.Boats).End();
 
         public static string Depart(PortDeparture departure) =>
             new Line("depart").Int("day", departure.Day).Number("hour", departure.Hour, 4)
@@ -365,7 +382,8 @@ namespace VoyageRecorder
                 .Number("lat", visit.Lat, 7).Number("lon", visit.Lon, 7)
                 .Number("islandLat", visit.IslandLat, 7).Number("islandLon", visit.IslandLon, 7)
                 .Text("prefab", visit.Prefab).Int("yaw", visit.Yaw)
-                .Number("offsetLat", visit.OffsetLat, 7).Number("offsetLon", visit.OffsetLon, 7).End();
+                .Number("offsetLat", visit.OffsetLat, 7).Number("offsetLon", visit.OffsetLon, 7)
+                .Strings("boats", visit.Boats).End();
 
         public static string Mission(MissionHint mission) =>
             new Line("mission").Int("day", mission.Day).Number("hour", mission.Hour, 4).Text("source", mission.Source)
@@ -506,6 +524,23 @@ namespace VoyageRecorder
                     if (!first) builder.Append(',');
                     first = false;
                     builder.Append(Format(value, decimals));
+                }
+                builder.Append(']');
+                return this;
+            }
+
+            public Line Strings(string name, IList<string> values)
+            {
+                if (values == null || values.Count == 0) return this;
+                var nonEmpty = new List<string>(values.Count);
+                foreach (string value in values)
+                    if (!string.IsNullOrEmpty(value)) nonEmpty.Add(value);
+                if (nonEmpty.Count == 0) return this;
+                StringBuilder builder = Name(name).Append('[');
+                for (int i = 0; i < nonEmpty.Count; i++)
+                {
+                    if (i > 0) builder.Append(',');
+                    builder.Append(Quote(nonEmpty[i]));
                 }
                 builder.Append(']');
                 return this;

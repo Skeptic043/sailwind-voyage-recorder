@@ -21,7 +21,7 @@ if ($changes -notmatch ('(?m)^#{1,3}\s+(?:Version\s+)?' + [regex]::Escape($versi
     throw "CHANGELOG.md must have a heading for $version."
 }
 
-$releaseNames = @('manifest.json','README.md','CHANGELOG.md','LICENSE')
+$releaseNames = @('manifest.json','README.md','CHANGELOG.md','LICENSE','THIRD-PARTY-NOTICES.md')
 # Thunderstore requires icon.png for publication. Local test packages are built without one until it exists.
 if (Test-Path -LiteralPath (Join-Path $projectRoot 'icon.png')) { $releaseNames += 'icon.png' }
 else { Write-Warning 'icon.png is missing. The package is fine for local testing but not for Thunderstore.' }

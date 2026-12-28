@@ -12,12 +12,14 @@ namespace VoyageRecorder
         private static bool CanRead => true;
         private bool recording = true;
         private readonly PortSettings recordPorts = new PortSettings();
+        private readonly PortSettings recordPortBoats = new PortSettings { Value = false };
+        private readonly PortSettings recordPurchasedBoats = new PortSettings { Value = true };
         private readonly PortSettings portlessHints = new PortSettings { Value = false };
         private readonly PortSettings secretHints = new PortSettings { Value = false };
         private readonly HashSet<string> writtenMissions = new HashSet<string>();
         private sealed class PortSettings { public bool Value = true; }
         private void Write(string line, int day, double hour) => portLines.Add(line);
-        private static Transform BoatRoot(Transform boat) => boat.parent ?? boat;
+        internal static Transform BoatRoot(Transform boat) => boat.parent ?? boat;
         private static void ReadingFailed(Exception exception) => throw exception;
 
         internal static void CheckPortVisits(Action<bool, string> check)
@@ -87,6 +89,13 @@ namespace VoyageRecorder
 
             CheckCapitalHints(check, body, rope);
             CheckSleepTransitions(check);
+            CheckBoatDetection(check, grotto, eastwind, grottoPort, eastwindPort);
+            string portWithBoats = LogFormat.Port(new PortVisit { Day = 1, Hour = 9, Port = "Gold Rock City", Island = 1, Boats = new[] { "dhow small", "", "medi medium" } });
+            check(portWithBoats.Contains("\"boats\":[\"dhow small\",\"medi medium\"]"), "port log line serializes non-empty boats array");
+            string portEmptyBoats = LogFormat.Port(new PortVisit { Day = 1, Hour = 9, Port = "Gold Rock City", Island = 1, Boats = new[] { "" } });
+            check(!portEmptyBoats.Contains("\"boats\":"), "port log line omits boats when only empty strings are supplied");
+            string landfallWithBoats = LogFormat.Landfall(new LandfallVisit { Day = 2, Hour = 10, Source = "native", IslandId = "23", Name = "Oracle", Boats = new[] { "yacht" } });
+            check(landfallWithBoats.Contains("\"boats\":[\"yacht\"]"), "landfall log line serializes boats array");
         }
 
         private static void CheckSleepTransitions(Action<bool, string> check)
@@ -162,6 +171,74 @@ namespace VoyageRecorder
             recorder.WriteCapitalHints(new[] { goldRockPort, fortPort }, 1, 10);
             check(Destinations(recorder).SequenceEqual(new[] { "Isle of Clear Mind", "Lion's Fang", "Eleann Island", "Saffron", "Bone Isle" }),
                 "showing secret islands adds Eleann Island, Saffron and Bone Isle");
+        }
+
+        private static void CheckBoatDetection(Action<bool, string> check, Transform grotto, Transform eastwind, Port grottoPort, Port eastwindPort)
+        {
+            Refs.islands = new Transform[34];
+            Refs.islands[19] = eastwind;
+            Refs.islands[33] = grotto;
+            eastwind.position = new Vector3(0);
+            grotto.position = new Vector3(3000);
+            eastwindPort.transform.position = new Vector3(0);
+            grottoPort.transform.position = new Vector3(3000);
+
+            PurchasableBoat MakeBoat(string name, Transform mooredTo, bool purchased, float x = 0)
+            {
+                var root = new Transform { name = name, position = new Vector3(x) };
+                root.gameObject.name = name;
+                var body = root.Add(new Rigidbody());
+                var pb = root.Add(new PurchasableBoat { purchased = purchased });
+                if (mooredTo != null)
+                {
+                    var spring = mooredTo.Add(new SpringJoint { connectedBody = body });
+                    mooredTo.Add(new GPButtonDockMooring { spring = spring });
+                    var rope = new PickupableBoatMooringRope { body = body, moored = true, MooredToSpring = spring };
+                    root.Add(new BoatMooringRopes { ropes = new[] { rope } });
+                }
+                return pb;
+            }
+
+            var ownDock = new Transform { parent = eastwind };
+            var otherDock = new Transform { parent = eastwind };
+            var thirdDock = new Transform { parent = eastwind };
+            var farDock = new Transform { parent = grotto };
+            var tenderDock = new Transform { parent = eastwind };
+
+            var playerBoat = MakeBoat("BOAT dhow small (10)", ownDock, purchased: true, x: 10);
+            var otherPurchased = MakeBoat("BOAT dhow medium (20)", otherDock, purchased: true, x: 20);
+            var unpurchased = MakeBoat("BOAT medi medium (50)", thirdDock, purchased: false, x: 30);
+            var tender = MakeBoat("BOAT CUTTER (212)(Clone)", tenderDock, purchased: false, x: 40);
+            var tiedFar = MakeBoat("BOAT junk medium (80)", farDock, purchased: false, x: 50); // physically near eastwind, but moored to grotto
+
+            UnityEngine.Object.SceneBoats = new[] { playerBoat, otherPurchased, unpurchased, tender, tiedFar };
+            var playerDeck = new Transform { parent = playerBoat.transform };
+
+            // Docking while aboard excludes the player's vessel and companion tenders, and keeps other purchased boats.
+            GameState.currentBoat = playerDeck;
+            GameState.lastBoat = playerBoat.transform;
+            var aboard = Discoveries.BoatsAt(eastwindPort, 19, includePurchased: true);
+            check(aboard != null && aboard.SequenceEqual(new[] { "dhow medium", "medi medium" }),
+                "docking while aboard excludes player vessel, tender, and far-moored boat");
+
+            // Docking from shore excludes the player's vessel (currentBoat is null, lastBoat is playerBoat).
+            GameState.currentBoat = null;
+            GameState.lastBoat = playerBoat.transform;
+            var fromShore = Discoveries.BoatsAt(eastwindPort, 19, includePurchased: true);
+            check(fromShore != null && fromShore.SequenceEqual(new[] { "dhow medium", "medi medium" }),
+                "docking from shore excludes player vessel via lastBoat");
+
+            // Walking ashore (port == null) excludes the vessel just disembarked.
+            var landfall = Discoveries.BoatsAt(null, 19, includePurchased: true);
+            check(landfall != null && landfall.SequenceEqual(new[] { "dhow medium", "medi medium" }),
+                "walking ashore excludes vessel just disembarked");
+
+            // Disabling purchased boats removes other purchased boats while keeping unpurchased ones.
+            var noPurchased = Discoveries.BoatsAt(eastwindPort, 19, includePurchased: false);
+            check(noPurchased != null && noPurchased.SequenceEqual(new[] { "medi medium" }),
+                "disabling purchased boats excludes purchased boats");
+
+            UnityEngine.Object.SceneBoats = new PurchasableBoat[0];
         }
 
         private static bool RecordIs(string line, string type, string port, int island)

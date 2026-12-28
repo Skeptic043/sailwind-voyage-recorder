@@ -14,10 +14,11 @@ namespace VoyageRecorder
     // Loaded first when installed, so the navigator can be followed and Climate's settings followed from the start.
     [BepInDependency(VirtualCrewId, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("com.raddude.climate", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency("com.johngilb.blackbox", BepInDependency.DependencyFlags.SoftDependency)]
     public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Id = "com.skeptic043.sailwind.voyagerecorder";
-        public const string Version = "0.5.3";
+        public const string Version = "0.5.6";
 
         private static Plugin instance;
         private static ManualLogSource log;
@@ -36,6 +37,8 @@ namespace VoyageRecorder
         private ConfigEntry<bool> recordWind;
         private ConfigEntry<bool> recordHull;
         private ConfigEntry<bool> recordPorts;
+        private ConfigEntry<bool> recordPortBoats;
+        private ConfigEntry<bool> recordPurchasedBoats;
         private ConfigEntry<bool> recordLandfalls;
         private ConfigEntry<bool> recordMissions;
         private ConfigEntry<bool> portlessHints;
@@ -75,6 +78,38 @@ namespace VoyageRecorder
         private const float StillMetres = 10f;
         private const float LandfallIntervalSeconds = 3f;
 
+        private void RegisterBlackBox()
+        {
+            var box = BlackBoxReports.BlackBoxClient.Register(Id);
+            box.IncludeConfig(Config, "Chartroom Voyages.GitHub OAuth Client ID");
+            box.AddSummary(() =>
+                "version " + Version +
+                ", slot: " + SaveSlots.currentSlot +
+                ", recording: " + recording +
+                ", atPort: " + (atPort != null ? atPort.GetPortName() : "none") +
+                ", portBoats: " + (recordPortBoats != null && recordPortBoats.Value) +
+                ", purchasedBoats: " + (recordPurchasedBoats != null && recordPurchasedBoats.Value) +
+                ", navigatorFixes: " + (navigatorFixes != null && navigatorFixes.Value) +
+                ", writeFailed: " + writeFailed);
+            box.AddFile("state.txt", () =>
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.AppendLine("Voyage Recorder " + Version);
+                sb.AppendLine("Slot: " + SaveSlots.currentSlot);
+                sb.AppendLine("Recording: " + recording);
+                sb.AppendLine("WriteFailed: " + writeFailed);
+                sb.AppendLine("SessionPending: " + sessionPending);
+                sb.AppendLine("AtPort: " + (atPort != null ? atPort.GetPortName() : "none"));
+                sb.AppendLine("RecordPorts: " + (recordPorts != null && recordPorts.Value));
+                sb.AppendLine("RecordPortBoats: " + (recordPortBoats != null && recordPortBoats.Value));
+                sb.AppendLine("RecordPurchasedBoats: " + (recordPurchasedBoats != null && recordPurchasedBoats.Value));
+                sb.AppendLine("RecordLandfalls: " + (recordLandfalls != null && recordLandfalls.Value));
+                sb.AppendLine("NavigatorFixes: " + (navigatorFixes != null && navigatorFixes.Value));
+                sb.AppendLine("GitHubSignedIn: " + (SiteClient != null && SiteClient.IsSignedIn));
+                return sb.ToString();
+            }, inSessions: true);
+        }
+
         private void Awake()
         {
             instance = this;
@@ -108,6 +143,10 @@ namespace VoyageRecorder
             recordWind = Config.Bind("Details", "Wind", true, "Record the wind's direction and strength.");
             recordHull = Config.Bind("Details", "Hull damage", true, "Record the hull damage of the boat you're aboard, in percent.");
             recordPorts = Config.Bind("Details", "Port visits", true, "Record port arrivals when you tie your boat to a dock cleat, and departures after leaving.");
+            recordPortBoats = Config.Bind("Details", "Boats at ports and landfalls", true,
+                "Record boats moored or held at a port when you dock, and at an island when you make landfall. Excludes your current boat and companion tenders.");
+            recordPurchasedBoats = Config.Bind("Details", "Include purchased boats", true,
+                "Include already-purchased boats when detecting boats at ports and landfalls. Turn off to record only boats for sale.");
             recordLandfalls = Config.Bind("Details", "Island landfalls", true,
                 "Record when you step ashore while recording or use the Location key on an island.");
             recordMissions = Config.Bind("Details", "Missions", true,
@@ -152,6 +191,7 @@ namespace VoyageRecorder
             FollowNavigator();
 
             InitVoyageBoard(Config);
+            RegisterBlackBox();
 
             new Harmony(Id).PatchAll(typeof(Plugin).Assembly);
             Logger.LogInfo("Voyage Recorder loaded.");
@@ -418,6 +458,8 @@ namespace VoyageRecorder
                 if (island == null) return;
 
                 LandfallVisit visit = Discoveries.Landfall(island, GameState.day, Sun.sun.globalTime, PlayerGlobe());
+                if (recordPortBoats.Value && island.islandIndex > 0)
+                    visit.Boats = Discoveries.BoatsAt(null, island.islandIndex, recordPurchasedBoats.Value);
                 Write(LogFormat.Landfall(visit), visit.Day, visit.Hour);
                 landfalls.Recorded(island.GetInstanceID(), visit.Lon, visit.Lat);
             }
@@ -514,7 +556,7 @@ namespace VoyageRecorder
         private static float GlobeMetres(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).magnitude * 9000f;
 
         // currentBoat is the boat's model; its parent is the boat itself, with the rigidbody.
-        private static Transform BoatRoot(Transform boat) => boat.parent != null ? boat.parent : boat;
+        internal static Transform BoatRoot(Transform boat) => boat.parent != null ? boat.parent : boat;
 
         // Speed over ground as the game's speedometer shows it.
         private static double Knots(Vector3 velocity) => new Vector2(velocity.x, velocity.z).magnitude * LogFormat.KnotsPerMetrePerSecond;

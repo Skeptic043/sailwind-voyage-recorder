@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.6
+
+### New
+- Port visits and landfalls record the other boats there for Chartroom to mark. Turn it off with `Boats at ports and landfalls`, or leave out boats already bought with `Include purchased boats`
+- `Navigator fixes` records the combined position from [Virtual Crew](https://github.com/JohnGilb/SailwindVirtualCrew) 0.4.2's sight sessions, and instruments added by other mods
+- [Black Box](https://github.com/JohnGilb/SailwindBlackBox) problem reports include Voyage Recorder's settings and recording state
+
 ## 0.5.3
 
 ### New

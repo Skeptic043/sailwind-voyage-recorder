@@ -100,6 +100,7 @@ From 0.2.7, written while recording when the player's boat ties a line to a dock
 | `lat`, `lon` | The island's centre in the game. |
 | `portLat`, `portLon` | The port itself. |
 | `offsetLat`, `offsetLon` | How far the island was moved from where the game normally places it, in degrees: Scrambled Seas' offset, or 0 without it. A chart can move its own outline of the island by this, as for an imported Scrambled Seas world. Left out when it couldn't be read. |
+| `boats` | From 0.5.6, optional array of boat type names detected moored or held at the port (excluding the player's current boat and companion tenders). Controlled by `Boats at ports and landfalls` and `Include purchased boats`. |
 
 ### depart
 
@@ -128,6 +129,7 @@ From 0.2.3. While recording, Voyage Recorder checks the ground under the player 
 | `islandLat`, `islandLon` | The island root's globe coordinates. Compare these with a small tolerance for floating-point shifts when grouping visits by `source` and `islandId` within a game and world layout. A generated layout can reuse a name at a different location. If `session.game` is unavailable, group within the session. |
 | `offsetLat`, `offsetLon` | From 0.2.4 for registered islands. The same island move as in a `port` line, in degrees. Left out for generated islands or when the offset could not be read. |
 | `prefab`, `yaw` | From 0.2.8 for Terra Incognita when the terrain identifies the variant. `prefab` is its asset name, for example `stacks_13`. `yaw` is a clockwise turn of 0, 90, 180 or 270 degrees around the island root, with north turning toward east. Both fields are optional. |
+| `boats` | From 0.5.6, optional array of boat type names detected moored or held at the island (excluding the player's current boat and companion tenders). Controlled by `Boats at ports and landfalls` and `Include purchased boats`. |
 
 `landfall` is a visit record. A `position` mark made by the Location key has its own `id` and can be undone independently.
 
@@ -185,8 +187,9 @@ From 0.3.6, with Virtual Crew installed and `Navigator fixes` on. Written while 
 | --- | --- | --- |
 | `source` | yes | `virtualcrew`. |
 | `navigator` | no | The navigator's name as Virtual Crew shows it. |
-| `tool` | yes | The instrument the navigator used: `quadrant`, `sun-compass`, `chronometer` or `chronocompass`. |
-| `lat`, `lon` | no | The coordinates the navigator reported, rounded to the nearest quarter degree as Virtual Crew shows them. Only those the tool gives are written: the quadrant and sun compass give latitude, the chronometer gives longitude, and the chronocompass gives both. |
+| `tool` | yes | The instrument the navigator used: `quadrant`, `sun-compass`, `chronometer`, `chronocompass`, or a hyphenated custom mod instrument name (from Virtual Crew 0.4.2 / Crew API 1.2). |
+| `session` | no | From 0.5.6 with Virtual Crew 0.4.2 (Crew API 1.2) or newer: the 3-hour sight session label (`D125-Day-1`, etc.). Later readings with the same `session` carry the combined session position and error and replace earlier readings in that session. |
+| `lat`, `lon` | no | The coordinates the navigator reported. With Virtual Crew 0.4.2+, session fixes carry the combined session position to two decimal places; earlier versions round single readings to the nearest quarter degree. Only the coordinates available are written. |
 | `error` | yes | How far off each coordinate could be before rounding, in degrees, as Virtual Crew works it out from the navigator's claimed Intelligence: 5 at 1, then 1, 0.75, 0.5 and 0.25, and 0 from 6. |
 | `boat`, `course`, `knots`, `windFrom`, `windKnots`, `windSpeed` | no | As in a `position` line, when the fix was taken, and left out the same way. The fix never holds your real position. |
 

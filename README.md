@@ -44,6 +44,8 @@ Settings can be changed after the first launch in `BepInEx/config/com.skeptic043
 | `Hull damage` | `true` | Note your boat's hull damage. |
 | `Port visits` | `true` | Record port arrivals when you tie your boat to a dock cleat, and departures after leaving. |
 | `Island landfalls` | `true` | Record when you step ashore with recording active. |
+| `Boats at ports and landfalls` | `true` | Record the other boats at a port when you dock, and at an island when you step ashore. |
+| `Include purchased boats` | `true` | Include boats already bought. Turn off to record only boats for sale. |
 | `Missions` | `true` | Note the direction or coordinates shown by Scrambled Seas for each mission you view. |
 | `Island hints at capitals` | `false` | When you open the mission board at Gold Rock City, Fort Aestrin or Dragon Cliffs, a search area is drawn towards islands without ports that are normally in each region. |
 | `Secret island hints` | `false` | Show secret islands as search area hints. |

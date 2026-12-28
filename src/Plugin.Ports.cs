@@ -26,6 +26,9 @@ namespace VoyageRecorder
             OnPortEvent(island, arrived: false);
         }
 
+        internal static Transform PlayerBoatRoot() =>
+            GameState.currentBoat != null ? BoatRoot(GameState.currentBoat) : GameState.lastBoat;
+
         private void RecordMooring(PickupableBoatMooringRope rope, GPButtonDockMooring cleat)
         {
             if (!recording || !recordPorts.Value || !CanRead || GameState.justStarted || GameState.recovering || GameState.sleeping) return;
@@ -33,7 +36,7 @@ namespace VoyageRecorder
             try
             {
                 // The player can tie a line from the dock after stepping off their boat.
-                Transform boat = GameState.currentBoat != null ? BoatRoot(GameState.currentBoat) : GameState.lastBoat;
+                Transform boat = PlayerBoatRoot();
                 Rigidbody body = rope.GetBoatRigidbody();
                 if (body == null || body.transform != boat || cleat == null || cleat.spring == null || cleat.spring.connectedBody != body) return;
 
@@ -44,6 +47,8 @@ namespace VoyageRecorder
                 // Two ports can be close enough that the next docking comes before the distance-based departure.
                 if (atPort != null) WritePortDeparture(day, hour);
                 PortVisit visit = Discoveries.Visit(port, day, hour);
+                if (recordPortBoats.Value)
+                    visit.Boats = Discoveries.BoatsAt(port, visit.Island, recordPurchasedBoats.Value);
                 Write(LogFormat.Port(visit), day, hour);
                 atPort = port;
                 OnPortEvent(visit.Island, arrived: true);

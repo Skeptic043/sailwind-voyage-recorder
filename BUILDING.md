@@ -5,7 +5,7 @@
 - Windows with PowerShell 7 and Windows PowerShell 5.1.
 - .NET SDK 10 (the checks target .NET 10) and .NET Framework 4.7.1 reference assemblies, available through the developer pack or compatible SDK tooling.
 - A local Sailwind installation and BepInExPack 5.4.2305, including BepInEx's `Mono.Cecil.dll`, `MonoMod.Utils.dll` and `MonoMod.RuntimeDetour.dll` for the binding checks.
-- Virtual Crew 0.4.1 or newer, for its `SailwindVirtualCrew.dll` and `SailwindVirtualCrew.Core.dll`. Players don't need it.
+- Virtual Crew 0.4.2 or newer, for its `SailwindVirtualCrew.dll` and `SailwindVirtualCrew.Core.dll`. Players don't need it.
 
 Game, loader and mod assemblies are build references only. They are not included in this repository or its packages.
 

@@ -231,14 +231,14 @@ namespace UnityEngine
         public T Add<T>(T component) where T : Component
         {
             component.transform = this;
-            components.Add(typeof(T), component);
+            components[typeof(T)] = component;
             return component;
         }
 
         public T Find<T>() where T : Component => components.TryGetValue(typeof(T), out Component component) ? (T)component : null;
     }
 
-    internal sealed class GameObject { public bool activeInHierarchy = true; }
+    internal sealed class GameObject { public string name = ""; public bool activeInHierarchy = true; }
     internal sealed class Rigidbody : Component { }
     internal sealed class SpringJoint : Component { public Rigidbody connectedBody; }
     internal sealed class Terrain : Component { public TerrainData terrainData; }
@@ -256,6 +256,13 @@ namespace UnityEngine
     }
 
     internal struct Quaternion { public static Quaternion identity => default; }
+    internal static class Object
+    {
+        public static PurchasableBoat[] SceneBoats = new PurchasableBoat[0];
+        public static T[] FindObjectsOfType<T>() where T : Component =>
+            typeof(T) == typeof(PurchasableBoat) ? SceneBoats as T[] : new T[0];
+    }
+
     internal enum QueryTriggerInteraction { Ignore }
 
     // The colliders a box query finds are whatever the check puts in Near.
@@ -326,7 +333,29 @@ internal sealed class Port : Component
 internal sealed class PickupableBoatMooringRope : Component
 {
     public Rigidbody body;
+    public bool moored;
+    private SpringJoint mooredToSpring;
+    public SpringJoint MooredToSpring { set => mooredToSpring = value; }
+    public bool IsMoored() => moored;
     public Rigidbody GetBoatRigidbody() => body;
+}
+
+internal sealed class BoatMooringRopes : Component { public PickupableBoatMooringRope[] ropes = new PickupableBoatMooringRope[0]; }
+internal sealed class PurchasableBoat : Component
+{
+    public bool isHouse;
+    public bool purchased;
+    public bool isActiveAndEnabled = true;
+    public bool isPurchased() => purchased;
+}
+
+namespace HarmonyLib
+{
+    internal static class AccessTools
+    {
+        public static System.Reflection.FieldInfo Field(Type type, string name) =>
+            type.GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+    }
 }
 
 internal sealed class GPButtonDockMooring : Component { public SpringJoint spring; }
